@@ -144,16 +144,23 @@ public static class Stage
         BootPop = BootPop + dt;
     }
 
-    public static void Configure(R3d r, float dusk)
+    // 今の時刻の様子 (DrawStatic がホリゾントと太陽に使う)。
+    static DayKey day = Day.At(Day.TitleTime);
+
+    static Color C(Vec3 v) => Color.Rgb(v.X, v.Y, v.Z);
+
+    public static void Configure(R3d r, DayKey d)
     {
-        r.Background = Color.Hex(0xF4EFE6);
-        // 手前の左上からの光。影は奥へ落ち、高く跳んだカエルの影が奥の壁に映る。
-        r.Light.Dir = new Vec3(-0.45f, 1.0f, -0.6f);
-        r.Light.Color = Color.Rgb(1.0f, 0.95f - 0.12f * dusk, 0.88f - 0.25f * dusk);
-        r.Light.Intensity = 2.2f;
-        r.Sky.Top = Color.Rgb(0.95f, 0.96f, 1.0f);
-        r.Sky.Bottom = Color.Rgb(0.98f, 0.93f, 0.86f);
-        r.Sky.Intensity = 1.0f;
+        day = d;
+        var paper = MeshBuilder.Rgb(Meshes.Paper) * d.Paper;
+        r.Background = C(paper);
+        // 光は手前の上から当て、影は奥へ落とす。向きと色は時刻で変わる。
+        r.Light.Dir = d.LightDir;
+        r.Light.Color = C(d.LightColor);
+        r.Light.Intensity = d.LightIntensity;
+        r.Sky.Top = C(d.SkyTop);
+        r.Sky.Bottom = C(d.SkyBottom);
+        r.Sky.Intensity = d.SkyIntensity;
         r.Shadow.Enabled = true;
         r.Shadow.Size = 2048;
         r.Shadow.Center = new Vec3(0.0f, 6.0f, 4.0f);
@@ -170,7 +177,7 @@ public static class Stage
         r.Saturation = 1.2f;
         r.Contrast = 1.0f;
         r.Vignette = 0.22f;
-        r.Fog = new Renderer3dFog(Color.Hex(0xF4EFE6), 0.0025f);
+        r.Fog = new Renderer3dFog(C(paper), 0.0025f);
         r.Outline = null;
         // 開発用: TTH_DEBUG=ao / bloom / hdr で中間の絵を見る。
         r.DebugView = Environment.GetEnvironmentVariable("TTH_DEBUG");
@@ -210,8 +217,18 @@ public static class Stage
 
     public static void DrawStatic(R3d r, Sim? s)
     {
-        r.Draw(cyclo, Mat4.Identity());
+        r.Draw(cyclo, Mat4.Identity(), new Draw3dOpts { Tint = C(day.Paper) });
         r.Draw(plinth, Mat4.Identity());
+        // 奥の壁の太陽 (青い時間は月)。光の輪を重ねてにじませる。影は落とさない。
+        if (day.SunSize > 0.01f)
+        {
+            var face = Mat4.RotateX(1.5708f);
+            float sz = day.SunSize;
+            r.Draw(cyl, Mat4.Translate(day.SunPos) * face * Mat4.Scale(new Vec3(sz, 0.02f, sz)),
+                new Draw3dOpts { Tint = C(day.SunColor), Blend = Blends.Alpha });
+            r.Draw(cyl, Mat4.Translate(day.SunPos + new Vec3(0.0f, 0.0f, 0.05f)) * face * Mat4.Scale(new Vec3(sz * 1.6f, 0.02f, sz * 1.6f)),
+                new Draw3dOpts { Tint = Color.Rgb(day.SunColor.X, day.SunColor.Y, day.SunColor.Z, 0.18f), Blend = Blends.Alpha });
+        }
         float danger = 0.0f;
         if (s != null && s.State == FrogState.Growing)
             danger = MathUtil.Saturate((s.Boot / s.SafeBoot - 0.8f) / 0.2f);

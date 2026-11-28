@@ -86,7 +86,7 @@ public static class Game
         Hud.Load();
         Stage.Build();
         var r = Stage.R!;
-        Stage.Configure(r, 0.0f);
+        Stage.Configure(r, Day.At(Day.TitleTime));
         r.Begin(Stage.MakeCamera(0.0f, 0.0f));
         r.End();
         Hud.Begin();
@@ -434,8 +434,12 @@ public static class Game
     {
         var s = sim!;
         var r = Stage.R!;
-        float dusk = screen == Screen.Title ? 0.0f : MathUtil.Saturate(s.Time / 150.0f);
-        Stage.Configure(r, dusk);
+        float dayT = screen == Screen.Title ? Day.TitleTime : s.Time;
+        // 開発用: TTH_DAYT=<秒> で一日の時刻を固定する (時刻ごとの絵を見る)。
+        var fixedDay = Environment.GetEnvironmentVariable("TTH_DAYT");
+        if (fixedDay != null && fixedDay != "")
+            dayT = float.Parse(fixedDay);
+        Stage.Configure(r, Day.At(dayT));
         Stage.Alpha = screen == Screen.Play && freeze <= 0.0f ? step!.Alpha() : 1.0f;
         chromaPulse = Math.Max(0.0f, chromaPulse - dt * 0.08f);
         flashPulse = Math.Max(0.0f, flashPulse - dt * 1.5f);

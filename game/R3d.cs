@@ -978,7 +978,8 @@ public class R3d
         var litSkinned = Gfx.UseShader(key + "/lit_k", litSkinnedVs, litFs, 1);
         var shStatic = Gfx.UseShader(key + "/sh_s", shadowStaticVs, shadowFs, 1);
         var shSkinned = Gfx.UseShader(key + "/sh_k", shadowSkinnedVs, shadowFs, 1);
-        var tonemap = Gfx.UseShader(key + "/tm", quadVs, tonemapFs, 1);
+        // tonemapFs は lubx から書き換えたので版を分ける (同じ key で中身を変えたら版を上げる)。
+        var tonemap = Gfx.UseShader(key + "/tm", quadVs, tonemapFs, 3);
         var ssaoSh = Gfx.UseShader(key + "/ssao", quadVs, ssaoFs, 1);
         var brightSh = Gfx.UseShader(key + "/br", quadVs, brightFs, 1);
         var tentSh = Gfx.UseShader(key + "/tent", quadVs, blitTentFs, 1);

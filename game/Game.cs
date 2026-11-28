@@ -19,7 +19,7 @@ public static class Game
     const float Ppm = 80.0f;
     const float GroundY = 1060.0f;
     // 規則を変えたら上げる。記録はこの版の規則でだけ再生できる。
-    const int RulesVersion = 3;
+    const int RulesVersion = 4;
 
     static SpriteBatch? batch;
     static Text? font;
@@ -567,10 +567,21 @@ public static class Game
         {
             rot = -s.VX * 0.04f;
         }
-        float fs = 76.0f;
+        float fw = 76.0f;
+        float fh = 76.0f;
         if (s.State == FrogState.Growing)
-            fs = 72.0f + 4.0f * (float)Math.Sin(t * 30.0f);
-        b.Sprite(frogTex!, new Rect(0, 0, 72, 72), Sx(fx), Sy(fy + 0.47f), fs, fs, rot);
+        {
+            fw = 72.0f + 4.0f * (float)Math.Sin(t * 30.0f);
+            fh = fw;
+        }
+        // 着地硬直の間は潰れて、まだ伸ばせないことを見せる。
+        if (screen == Screen.Play && s.State == FrogState.Ground && s.Lag > 0.0f)
+        {
+            float k = s.Lag / prm.LandLag;
+            fw = 76.0f * (1.0f + 0.25f * k);
+            fh = 76.0f * (1.0f - 0.3f * k);
+        }
+        b.Sprite(frogTex!, new Rect(0, 0, 72, 72), Sx(fx), GroundY - fy * Ppm - fh * 0.5f, fw, fh, rot);
         if (screen == Screen.Play)
         {
             // 前の向きの印

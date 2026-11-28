@@ -53,8 +53,13 @@ public sealed class SimParams
     public float Vx0 = 3.0f;
     public float VxPerBoot = 0.3f;
     public float Vy0 = 8.6f;
+    // 地面に着いてから、ブーツを伸ばせるようになるまでの秒 (着地硬直)。踏んで跳ね上がった時はかからない。
+    public float LandLag = 0.25f;
     // 殻を踏んだ時に跳ね上がる上向きの速さ。
     public float StompVy = 8.0f;
+    // 踏む判定は見た目に合わせて、死ぬ判定より広くする。殻の中心から横にこの距離まで、殻の上の線からこの高さまでの足で踏める。
+    public float StompReachX = 0.75f;
+    public float StompReachY = 0.2f;
     public int Levels = 5;
     public int PointsPerSnail = 10;
     public int PointsPerLevel = 10;
@@ -98,10 +103,13 @@ public sealed class Sim
     public FrogState State;
     public float FX;
     public float FY;
+    // 前の tick の足の高さ (踏んだかを、足が殻の上の線を通り過ぎたかで決める)。
+    public float PrevFY;
     public float VX;
     public float VY;
     public int Facing = 1;
     public float Boot;
+    public float Lag;
     public int LaunchLevel;
     public List<int> Crossed = new List<int>();
 
@@ -139,10 +147,12 @@ public sealed class Sim
         c.State = State;
         c.FX = FX;
         c.FY = FY;
+        c.PrevFY = PrevFY;
         c.VX = VX;
         c.VY = VY;
         c.Facing = Facing;
         c.Boot = Boot;
+        c.Lag = Lag;
         c.LaunchLevel = LaunchLevel;
         c.Crossed = new List<int>(Crossed);
         c.Snails = new List<Snail>(Snails);
@@ -194,12 +204,14 @@ public sealed class Sim
         Tick = Tick + 1;
         Time = Time + Dt;
 
+        PrevFY = FY;
         StepFrog(held);
         if (State == FrogState.Dead)
             return;
         StepSnails();
         StepSpawns();
         CheckCross();
+        CheckStomp();
         CheckHit();
     }
 
@@ -207,7 +219,8 @@ public sealed class Sim
     {
         if (State == FrogState.Ground)
         {
-            if (held)
+            Lag = Math.Max(0.0f, Lag - Dt);
+            if (held && Lag <= 0.0f)
             {
                 State = FrogState.Growing;
                 Boot = 0.0f;
@@ -282,12 +295,7 @@ public sealed class Sim
         Events.Add(new SimEvent(SimEventKind.Land, n, LaunchLevel, pts));
         Crossed.Clear();
         State = FrogState.Ground;
-        if (held)
-        {
-            State = FrogState.Growing;
-            Boot = 0.0f;
-            Events.Add(new SimEvent(SimEventKind.Level, 1, 0, 0.0f));
-        }
+        Lag = P.LandLag;
     }
 
     public static bool Stops(SnailKind k) => k.Move > 0.0f && k.Stop > 0.0f;
@@ -405,13 +413,37 @@ public sealed class Sim
         }
     }
 
+    // 落ちてくる足が、この tick で殻の上の線を通り過ぎたら、いちばん近いかたつむりを踏む。
+    void CheckStomp()
+    {
+        if (State != FrogState.Air || VY >= 0.0f)
+            return;
+        if (PrevFY < P.SnailH - 0.05f || FY > P.SnailH + P.StompReachY)
+            return;
+        int best = -1;
+        float bestD = P.StompReachX;
+        for (int i = 0; i < Snails.Count; i++)
+        {
+            var s = Snails[i];
+            if (P.Kinds[s.Kind].Thorny)
+                continue;
+            float d = Math.Abs(FX - s.X);
+            if (d < bestD)
+            {
+                best = i;
+                bestD = d;
+            }
+        }
+        if (best >= 0)
+            Stomp(best);
+    }
+
     void CheckHit()
     {
         float cy = FY + P.FrogR;
-        for (int i = Snails.Count - 1; i >= 0; i--)
+        for (int i = 0; i < Snails.Count; i++)
         {
             var s = Snails[i];
-            var k = P.Kinds[s.Kind];
             float x0 = s.X - P.SnailHalfW;
             float x1 = s.X + P.SnailHalfW;
             float nx = Math.Clamp(FX, x0, x1);
@@ -420,14 +452,8 @@ public sealed class Sim
             float dy = cy - ny;
             if (dx * dx + dy * dy < P.FrogR * P.FrogR)
             {
-                // 落ちてくる途中で、カエルの中心が殻の上にあれば踏んだことになる。
                 bool fromAbove = State == FrogState.Air && VY < 0.0f && cy >= P.SnailH - 0.1f;
-                if (fromAbove && !k.Thorny)
-                {
-                    Stomp(i);
-                    continue;
-                }
-                Die(fromAbove ? DeathCause.Thorns : DeathCause.Body, s.Id);
+                Die(fromAbove && P.Kinds[s.Kind].Thorny ? DeathCause.Thorns : DeathCause.Body, s.Id);
                 return;
             }
             if (State == FrogState.Growing && FX + P.BootHalfW > x0 && FX - P.BootHalfW < x1)

@@ -28,7 +28,8 @@ The longer you hold, the higher and farther you fly, and the more every snail yo
 But hold too long and you hit the spikes. And while you stand on your boots, any snail that bumps them knocks you out.
 
 - Hop over snails to score. Clear many in one jump for a big bonus: snails cleared x boot level.
-- Stomp a snail from above to bounce and keep the jump going. Points are paid when you touch the ground.
+- Stomp a snail from above to bounce and keep the jump going. Hold while you stomp to bounce higher and farther.
+  Chain stomps for bigger and bigger cheers. Points are paid when you touch the ground.
 - Every shell color moves its own way:
   blue crawls, orange rushes, pink stops and goes (the dots show how long it rests), red winds up and dashes.
   Black spiky shells can't be stomped.

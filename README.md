@@ -38,6 +38,7 @@ dotnet run -c Release --project bot -- --runs $env:APPDATA\tth\runs.txt   # 人�
 pwsh scripts/export-web.ps1        # out/web/index.html (1 枚で動く)
 pwsh scripts/export-web.ps1 -Qa    # 左上に FPS を出す確認用の版
 pwsh scripts/package.ps1           # itch.io に上げる out/tth-web.zip
+bash scripts/package-native.sh <Linux の ssh 先> <macOS の ssh 先>   # Windows、macOS、Linux のダウンロード版を out/release/ に作る
 ```
 
 itch.io のページの設定、説明文、画像は [docs/itch.md](docs/itch.md) と `docs/itch/`。

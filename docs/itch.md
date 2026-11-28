@@ -5,7 +5,8 @@
 | 項目 | 値 |
 | --- | --- |
 | Kind of project | HTML |
-| アップロード | `out/tth-web.zip` (`scripts/package.ps1` で作る)。「This file will be played in the browser」に印を付ける |
+| アップロード (ブラウザ版) | `out/tth-web.zip` (`scripts/package.ps1` で作る)。「This file will be played in the browser」に印を付ける |
+| アップロード (ダウンロード版) | `out/release/FrogInBoots-windows-x64.zip` (Windows)、`FrogInBoots-macos-arm64.zip` (macOS)、`FrogInBoots-linux-x64.tar.gz` (Linux)。`bash scripts/package-native.sh <Linux の ssh 先> <macOS の ssh 先>` で作る。それぞれに対応する OS の印を付ける |
 | Viewport dimensions | 720 x 1280 |
 | Mobile friendly | 印を付ける。Orientation は Portrait |
 | Fullscreen button | 印を付ける |
@@ -37,7 +38,11 @@ But hold too long and you hit the spikes. And while you stand on your boots, any
 CONTROLS
 Tap and hold anywhere. On desktop, the mouse button or Space.
 
-Requires a browser with WebGPU (recent Chrome or Edge, or Safari on iOS 26 and later).
+The browser version requires WebGPU (recent Chrome or Edge, or Safari on iOS 26 / macOS 26 and later).
+If your browser can't run it, grab a download instead:
+- Windows (x64): unzip and run FrogInBoots.exe. If SmartScreen warns, choose "More info" > "Run anyway".
+- macOS (Apple silicon): unzip and open Frog in Boots. If macOS blocks it, open System Settings > Privacy & Security and choose "Open Anyway".
+- Linux (x64, glibc 2.39+, Vulkan): extract and run FrogInBoots.sh.
 
 Made for Slapjam #3 (theme: One Button) with lub, a code-first game engine, and Claude Code (AI) for the code, the procedural 3D models, the synthesized sound, and bot-driven balance tuning.
 Font: Bebas Neue (SIL Open Font License 1.1).

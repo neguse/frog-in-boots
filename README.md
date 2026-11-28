@@ -42,3 +42,8 @@ bash scripts/package-native.sh <Linux の ssh 先> <macOS の ssh 先>   # Windo
 ```
 
 itch.io のページの設定、説明文、画像は [docs/itch.md](docs/itch.md) と `docs/itch/`。
+
+## ライセンス
+
+コードは MIT ([LICENSE](LICENSE))。フォントの Bebas Neue は SIL OFL 1.1 ([game/data/fonts/BebasNeue-OFL.txt](game/data/fonts/BebasNeue-OFL.txt))。
+初期の 2D 試作のコミットには Twemoji の絵文字 (CC-BY 4.0) と M PLUS 1p (SIL OFL 1.1) が含まれる。

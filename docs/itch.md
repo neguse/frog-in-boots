@@ -9,8 +9,8 @@
 | Viewport dimensions | 720 x 1280 |
 | Mobile friendly | 印を付ける。Orientation は Portrait |
 | Fullscreen button | 印を付ける |
-| Cover image | `out/shots/cover.png` (630 x 500) |
-| Screenshots | `out/shots/title.png`、`out/shots/play-*.png` (720 x 1280) |
+| Cover image | `docs/itch/cover.png` (630 x 500) |
+| Screenshots | `docs/itch/title.jpg`、`docs/itch/play-*.jpg` (720 x 1280) |
 | Genre | Action |
 | Tags | one-button, arcade, frog, 3D, mobile, webgpu |
 

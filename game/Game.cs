@@ -55,13 +55,15 @@ public static class Game
     static List<int>? replayToggles;
     static int replayAt;
     static bool replayHeld;
-    // 開発用: TTH_FPS=1 か Web 版で、左上に FPS を出す。
+    // 開発用: TTH_FPS=1 か、確認用の版 (data/qa.txt を入れて出した Web 版) で、左上に FPS を出す。
+    const string QaPath = "data/qa.txt";
     static bool showFps;
+    static bool qaRead;
 
     public static void OnInit()
     {
         botName = Environment.GetEnvironmentVariable("TTH_BOT");
-        showFps = Environment.GetEnvironmentVariable("TTH_FPS") != null || Sys.IsWeb();
+        showFps = Environment.GetEnvironmentVariable("TTH_FPS") != null;
         var replay = Environment.GetEnvironmentVariable("TTH_REPLAY");
         if (replay != null && replay != "")
         {
@@ -94,6 +96,8 @@ public static class Game
 
     public static void OnExport()
     {
+        // 確認用の版を出す時だけ data/qa.txt があり、page に入る
+        Io.LoadText(QaPath, out _, out _, out _, out _);
         Hud.Load();
         Stage.Build();
         var r = Stage.R!;
@@ -113,6 +117,13 @@ public static class Game
         sim ??= new Sim(1, prm);
         step ??= new FixedStep();
         LoadBest();
+        if (!qaRead)
+        {
+            qaRead = true;
+            Io.LoadText(QaPath, out var qa, out _, out _, out _);
+            if (qa != null)
+                showFps = true;
+        }
         // 続けて踏んだ直後は、一瞬だけ時間をゆっくり進める
         float timeScale = 1.0f;
         if (slowmo > 0.0f)

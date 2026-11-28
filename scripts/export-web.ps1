@@ -1,14 +1,19 @@
 # Web 版を out/web に出し、スマホの縦画面いっぱいに表示するよう page の頭を差し替える。
+# -Qa を付けると、左上に FPS を出す確認用の版にする (game/data/qa.txt を一時的に置いて page に入れる)。
+param([switch]$Qa)
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $out = Join-Path $root "out/web"
+$qaFile = Join-Path $root "game/data/qa.txt"
 if (Test-Path $out) { Remove-Item -Recurse -Force $out }
+if ($Qa) { Set-Content -Path $qaFile -Value "fps" -NoNewline }
 Push-Location (Join-Path $root "game")
 try {
     & ../.kit/lub/bin/lub.exe export web Game.csproj -o $out
     if ($LASTEXITCODE -ne 0) { throw "lub export failed" }
 } finally {
     Pop-Location
+    if (Test-Path $qaFile) { Remove-Item -Force $qaFile }
 }
 
 $head = @'

@@ -12,7 +12,7 @@ try {
 }
 
 $head = @'
-<title>Tap to Hop</title>
+<title>Frog in Boots</title>
 <meta name="theme-color" content="#0f120e">
 <style>
   :root { --bg: #0f120e; --fg: #9fb39a; }

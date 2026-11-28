@@ -17,7 +17,8 @@
 ## 説明文
 
 ```text
-TAP TO HOP — with growing boots
+FROG IN BOOTS
+Hold to grow. Release to hop.
 
 A one-button hopping game about a frog in boots that are way too big.
 

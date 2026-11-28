@@ -1,4 +1,4 @@
-# tap to hop with growing boots(仮)
+# Frog in Boots (長靴をはいたカエル)
 
 スマホ縦向きのブラウザで遊ぶ 1 ボタンのゲーム。[lub](https://github.com/neguse/lub) v0.2.0-rc.8 で作る。
 遊びの決まりは [docs/design.md](docs/design.md)。

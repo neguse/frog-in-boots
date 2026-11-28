@@ -18,8 +18,8 @@ public static class Day
 {
     // 一日の長さ (秒)。これを過ぎるとまた夜明けに戻る。
     public const float Length = 200.0f;
-    // 題名の画面の時刻 (朝)。
-    public const float TitleTime = 15.0f;
+    // 題名の画面の時刻 (夜明け)。始めた直後と同じ時刻にして、色が飛ばないようにする。
+    public const float TitleTime = 0.0f;
 
     static List<DayKey> keys = new List<DayKey>
     {

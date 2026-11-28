@@ -28,6 +28,8 @@ public static class Stage
     public static Mesh3d? RingMesh;
     public static Mesh3d? Ball;
     static Mesh3d? cyl;
+    // 太陽と月の円 (大きく写るので角を細かくする)
+    static Mesh3d? disc;
     static List<Mesh3d> snails = new List<Mesh3d>();
     static Dictionary<int, SnailVis> vis = new Dictionary<int, SnailVis>();
     static List<float> path = new List<float>();
@@ -100,6 +102,8 @@ public static class Stage
         Ball.Rebuild(Shapes3d.Sphere(10, 16));
         cyl = new Mesh3d("tth/cyl");
         cyl.Rebuild(Shapes3d.Cylinder(20));
+        disc = new Mesh3d("tth/disc");
+        disc.Rebuild(Shapes3d.Cylinder(72));
         built = true;
     }
 
@@ -224,9 +228,9 @@ public static class Stage
         {
             var face = Mat4.RotateX(1.5708f);
             float sz = day.SunSize;
-            r.Draw(cyl, Mat4.Translate(day.SunPos) * face * Mat4.Scale(new Vec3(sz, 0.02f, sz)),
+            r.Draw(disc, Mat4.Translate(day.SunPos) * face * Mat4.Scale(new Vec3(sz, 0.02f, sz)),
                 new Draw3dOpts { Tint = C(day.SunColor), Blend = Blends.Alpha });
-            r.Draw(cyl, Mat4.Translate(day.SunPos + new Vec3(0.0f, 0.0f, 0.05f)) * face * Mat4.Scale(new Vec3(sz * 1.6f, 0.02f, sz * 1.6f)),
+            r.Draw(disc, Mat4.Translate(day.SunPos + new Vec3(0.0f, 0.0f, 0.05f)) * face * Mat4.Scale(new Vec3(sz * 1.6f, 0.02f, sz * 1.6f)),
                 new Draw3dOpts { Tint = Color.Rgb(day.SunColor.X, day.SunColor.Y, day.SunColor.Z, 0.18f), Blend = Blends.Alpha });
         }
         float danger = 0.0f;

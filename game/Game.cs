@@ -463,12 +463,33 @@ public static class Game
         Fx.Draw(r);
         r.End();
         var vp = r.ViewProj ?? Mat4.Identity();
-        // 開発用: TTH_NOHUD=1 で文字を描かない (表紙の絵を撮る時)。
-        if (Environment.GetEnvironmentVariable("TTH_NOHUD") == null)
+        // 開発用: TTH_NOHUD=1 で文字を描かない。TTH_COVER=1 で表紙のロゴを窓の大きさで描く (表紙の絵を撮る時)。
+        if (Environment.GetEnvironmentVariable("TTH_COVER") != null)
+            DrawCover();
+        else if (Environment.GetEnvironmentVariable("TTH_NOHUD") == null)
             DrawHud(s, vp);
     }
 
     static float EaseInOut(float t) => t * t * (3.0f - 2.0f * t);
+
+    static SpriteBatch? coverBatch;
+
+    // 表紙: 窓の大きさの論理 px で、左にロゴと副題を描く。
+    static void DrawCover()
+    {
+        Gfx.Size(out var w, out var h);
+        coverBatch ??= new SpriteBatch("tth/cover", w, h);
+        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, Load = Gfx.LoadAction.Load });
+        coverBatch.Begin();
+        float s = h / 1000.0f;
+        float cx = w * 0.3f;
+        float yBoots = Logo.Draw(coverBatch, cx, 150.0f * s, 1.3f * s, 1.0f, 1.0f);
+        coverBatch.Flush();
+        coverBatch.Begin();
+        Logo.Line(coverBatch, "HOLD TO GROW  /  RELEASE TO HOP", cx, yBoots + 90.0f * s, 52.0f * s, Color.Hex(Models.Ink));
+        coverBatch.Flush();
+        Gfx.EndPass();
+    }
 
     // かたつむりが現れる予告: 出てくる端に、殻の色の丸と内向きの矢印。同じ端に重なったら上へ積む。
     static void DrawWarnings(Sim s, Mat4 vp)
@@ -518,11 +539,14 @@ public static class Game
         if (screen == Screen.Title)
         {
             float a = 1.0f - MathUtil.Saturate((1.0f - titleK) * 3.0f);
-            Hud.DrawText("TAP TO HOP", cx, 300.0f, 150.0f, Color.Rgb(ink.R, ink.G, ink.B, a), true);
-            Hud.DrawText("WITH GROWING BOOTS", cx, 372.0f, 56.0f, Color.Rgb(0.85f, 0.6f, 0.1f, a), false);
+            // 題名が出ると、BOOTS の文字が縦に伸びて現れ、その後はゆっくり息をする
+            float grow = Stage.EaseOutBack(MathUtil.Saturate(titleTime / 0.9f)) + 0.04f * (float)Math.Sin(titleTime * 2.2f);
+            Hud.Layer();
+            float yBoots = Logo.Draw(Hud.Batch, cx, 110.0f, 1.1f, grow, a);
+            Hud.Layer();
             float blink = (float)Math.Sin(screenTime * 5.0f) * 0.5f + 0.5f;
-            Hud.DrawText("HOLD TO GROW  /  RELEASE TO HOP", cx, 520.0f, 42.0f, Color.Rgb(ink.R, ink.G, ink.B, 0.75f * a), false);
-            Hud.DrawText("TAP TO START", cx, 640.0f, 72.0f, Color.Rgb(ink.R, ink.G, ink.B, (0.35f + 0.65f * blink) * a), false);
+            Hud.DrawText("HOLD TO GROW  /  RELEASE TO HOP", cx, yBoots + 90.0f, 42.0f, Color.Rgb(ink.R, ink.G, ink.B, 0.75f * a), false);
+            Hud.DrawText("TAP TO START", cx, yBoots + 200.0f, 72.0f, Color.Rgb(ink.R, ink.G, ink.B, (0.35f + 0.65f * blink) * a), false);
             if (best > 0)
                 Hud.DrawText($"BEST {best}", cx, 1230.0f, 48.0f, Color.Rgb(ink.R, ink.G, ink.B, 0.6f * a), false);
             Hud.End();

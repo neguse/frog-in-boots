@@ -39,6 +39,7 @@ public static class Hud
         small ??= new Text("tth/bebas_small", "data/fonts/BebasNeue-Regular.ttf", 56, 512);
         big.Ensure();
         small.Ensure();
+        Logo.Load();
         return ok;
     }
 
@@ -104,6 +105,8 @@ public static class Hud
         batch!.Flush();
         batch.Begin();
     }
+
+    public static SpriteBatch Batch => batch!;
 
     public static void Rect(float x, float y, float w, float h, Color c)
     {

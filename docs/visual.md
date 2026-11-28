@@ -1,4 +1,4 @@
-# Visual Design: tap to hop with growing boots
+# Visual Design: Frog in Boots
 
 **Concept-Derived Visual Tags**: #white-cyclorama-diorama, #oversized-telescoping-boots, #shatter-on-release
 

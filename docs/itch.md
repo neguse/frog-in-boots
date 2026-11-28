@@ -45,6 +45,7 @@ If your browser can't run it, grab a download instead:
 - Linux (x64, glibc 2.39+, Vulkan): extract and run FrogInBoots.sh.
 
 Made for Slapjam #3 (theme: One Button) with lub, a code-first game engine, and Claude Code (AI) for the code, the procedural 3D models, the synthesized sound, and bot-driven balance tuning.
+
 CREDITS & LICENSES
 Engine: lub (MIT License) — https://github.com/neguse/lub
 Third-party components of lub: https://github.com/neguse/lub/blob/v0.2.0-rc.8/THIRD_PARTY_LICENSES.md

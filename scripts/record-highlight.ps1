@@ -38,7 +38,7 @@ public static class Win {
 }
 '@
 [Win]::SetProcessDpiAwarenessContext([IntPtr](-4)) | Out-Null
-$root = "D:\github.com\neguse\lub-tth"
+$root = Split-Path -Parent $PSScriptRoot
 $psi = New-Object System.Diagnostics.ProcessStartInfo
 $psi.FileName = "$root\.kit\lub\bin\lub.exe"
 $psi.Arguments = "Game.csproj"

@@ -41,10 +41,13 @@ public static class Game
     static List<int>? replayToggles;
     static int replayAt;
     static bool replayHeld;
+    // 開発用: TTH_FPS=1 か Web 版で、左上に FPS を出す。
+    static bool showFps;
 
     public static void OnInit()
     {
         botName = Environment.GetEnvironmentVariable("TTH_BOT");
+        showFps = Environment.GetEnvironmentVariable("TTH_FPS") != null || Sys.IsWeb();
         var replay = Environment.GetEnvironmentVariable("TTH_REPLAY");
         if (replay != null && replay != "")
         {
@@ -341,6 +344,8 @@ public static class Game
         var gold = Color.Hex(Models.Gold);
         float cx = Hud.LW * 0.5f;
         Hud.Begin();
+        if (showFps)
+            Hud.DrawText($"{(int)Sys.ActualFps()} FPS", 80.0f, 50.0f, 36.0f, Color.Rgb(0.9f, 0.2f, 0.2f), false);
         if (screen == Screen.Title)
         {
             float a = 1.0f - MathUtil.Saturate((1.0f - titleK) * 3.0f);

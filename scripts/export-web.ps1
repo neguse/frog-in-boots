@@ -36,5 +36,17 @@ $start = $html.IndexOf("<title>")
 $end = $html.IndexOf("</style>") + "</style>".Length
 if ($start -lt 0 -or $end -lt $start) { throw "unexpected page head" }
 $html = $html.Substring(0, $start) + $head + $html.Substring($end)
+
+# 配る page 自体がライセンスの表記を持つよう、lub の LICENSE、lub の第三者の一覧、フォントの OFL を、末尾に HTML のコメントで埋め込む。
+# コメントの中に "--" は書けないので "- -" にする。
+$notices = @(
+    (Join-Path $root ".kit/lub/LICENSE"),
+    (Join-Path $root ".kit/lub/THIRD_PARTY_LICENSES.md"),
+    (Join-Path $root "game/data/fonts/BebasNeue-OFL.txt")
+) | ForEach-Object { [IO.File]::ReadAllText($_).Replace("--", "- -") }
+$comment = "<!--`nFrog in Boots: licenses of the bundled software and font`n`n" + ($notices -join "`n`n=====`n`n") + "`n-->`n"
+$at = $html.LastIndexOf("</body>")
+if ($at -lt 0) { throw "no </body>" }
+$html = $html.Substring(0, $at) + $comment + $html.Substring($at)
 [IO.File]::WriteAllText($page, $html)
 Write-Host "wrote $page"

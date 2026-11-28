@@ -19,7 +19,7 @@ public static class Game
     const float Ppm = 80.0f;
     const float GroundY = 1060.0f;
     // 規則を変えたら上げる。記録はこの版の規則でだけ再生できる。
-    const int RulesVersion = 2;
+    const int RulesVersion = 3;
 
     static SpriteBatch? batch;
     static Text? font;

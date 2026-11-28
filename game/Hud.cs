@@ -133,7 +133,12 @@ public static class Hud
             float pop = k < 0.15f ? 0.6f + 0.4f * Stage.EaseOutBack(k / 0.15f) : 1.0f;
             float a = k < 0.7f ? 1.0f : 1.0f - (k - 0.7f) / 0.3f;
             var v = sp.Value;
-            DrawText(p.Text, v.X, v.Y, 64.0f * p.Scale * pop, Color.Rgb(p.Tint.R, p.Tint.G, p.Tint.B, a), true);
+            // 画面の端で切れないよう、文字の幅の分だけ内側に寄せる
+            float px = 64.0f * p.Scale * pop;
+            var f = px >= 70.0f ? big! : small!;
+            float half = f.Width(p.Text, px / f.Px) * 0.5f + 12.0f;
+            float x = Math.Clamp(v.X, half, LW - half);
+            DrawText(p.Text, x, v.Y, px, Color.Rgb(p.Tint.R, p.Tint.G, p.Tint.B, a), true);
         }
     }
 }

@@ -91,7 +91,7 @@ public static class Stage
         cyclo = new Mesh3d("tth/cyclo");
         cyclo.Rebuild(Meshes.Cyclorama(16.0f, -2.6f, 3.0f, 4.5f, 40.0f));
         spikes = new Mesh3d("tth/spikes");
-        spikes.Rebuild(Meshes.SpikeRow(4.75f, 10.25f, 0.42f, 0.38f, 0.5f));
+        spikes.Rebuild(Meshes.SpikeRow(16.0f, 10.25f, 0.42f, 0.38f, 0.5f));
         ShardMesh = new Mesh3d("tth/shard");
         ShardMesh.Rebuild(Meshes.Shard());
         RingMesh = new Mesh3d("tth/ring");

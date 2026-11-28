@@ -54,6 +54,7 @@ static class Program
             else if (a == "--replay") { replayBot = args[++i]; replaySeed = int.Parse(args[++i]); }
             else if (a == "--runs") runsPath = args[++i];
             else if (a == "--trace") { }
+            else if (a == "--moments") { }
             else { Console.Error.WriteLine($"unknown arg {a}"); return 2; }
         }
 
@@ -62,6 +63,8 @@ static class Program
             var r = Run(prm, replayBot, replaySeed, cap);
             if (args.Contains("--trace"))
                 Trace(prm, replaySeed, r.Toggles, r.Seconds);
+            if (args.Contains("--moments"))
+                Moments(prm, replaySeed, r.Toggles);
             Console.WriteLine($"score={r.Score} seconds={r.Seconds:F1} cause={r.Cause} in={r.DiedIn}");
             Console.WriteLine($"TTH_REPLAY={replaySeed};{string.Join(",", r.Toggles)}");
             return 0;
@@ -205,6 +208,36 @@ static class Program
             foreach (var e in sim.Events)
                 if (e.Kind != SimEventKind.Halt && e.Kind != SimEventKind.Go && sim.Time > seconds - 4)
                     Console.WriteLine($"    event {e.Kind} {e.A} {e.B} {e.X:F2}");
+        }
+    }
+
+    // 見せ場の tick を出す。ゲームの frame は、題名からの 1 frame と、踏むたびの 3 tick の止まりの分だけ後ろへずれる。
+    static void Moments(SimParams prm, int seed, List<int> toggles)
+    {
+        var sim = new Sim(seed, prm);
+        int ti = 0;
+        bool held = false;
+        int stomps = 0;
+        while (!sim.Dead && sim.Tick < 60 * 3600)
+        {
+            while (ti < toggles.Count && toggles[ti] == sim.Tick + 1) { held = !held; ti++; }
+            sim.Step(held);
+            int frame = sim.Tick + 1 + stomps * 3;
+            foreach (var e in sim.Events)
+            {
+                if (e.Kind == SimEventKind.Stomp)
+                {
+                    stomps++;
+                    if (sim.Crossed.Count >= 2)
+                        Console.WriteLine($"frame={frame} stomp n={sim.Crossed.Count} snails={sim.Snails.Count}");
+                }
+                if (e.Kind == SimEventKind.Land && e.A >= 3)
+                    Console.WriteLine($"frame={frame} land n={e.A} L={e.B} pts={(int)e.X}");
+                if (e.Kind == SimEventKind.Launch && e.A >= 4 && sim.Snails.Count >= 3)
+                    Console.WriteLine($"frame={frame} launch L={e.A} snails={sim.Snails.Count}");
+                if (e.Kind == SimEventKind.Death)
+                    Console.WriteLine($"frame={frame} death cause={e.A}");
+            }
         }
     }
 

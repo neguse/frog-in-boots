@@ -63,8 +63,15 @@ public static class Game
                     replayToggles.Add(int.Parse(t));
             }
         }
+        // 開発用: TTH_SIZE=720x1280 でネイティブの窓の大きさを変える (スクリーンショット用)。
+        var size = Environment.GetEnvironmentVariable("TTH_SIZE");
         if (Sys.IsWeb())
             App.Config(new ConfigOpts { Width = Hud.LW, Height = Hud.LH });
+        else if (size != null && size != "")
+        {
+            var wh = size.Split('x');
+            App.Config(new ConfigOpts { Width = int.Parse(wh[0]), Height = int.Parse(wh[1]) });
+        }
         else
             App.Config(new ConfigOpts { Width = 540, Height = 960 });
     }
@@ -432,7 +439,9 @@ public static class Game
         Fx.Draw(r);
         r.End();
         var vp = r.ViewProj ?? Mat4.Identity();
-        DrawHud(s, vp);
+        // 開発用: TTH_NOHUD=1 で文字を描かない (表紙の絵を撮る時)。
+        if (Environment.GetEnvironmentVariable("TTH_NOHUD") == null)
+            DrawHud(s, vp);
     }
 
     static float EaseInOut(float t) => t * t * (3.0f - 2.0f * t);

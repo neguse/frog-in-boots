@@ -115,7 +115,24 @@ public static class Game
             UpdateDying(dt);
         if (screen == Screen.Title)
             UpdateTitle(dt);
+        if (screen == Screen.Play && freeze <= 0.0f)
+            Trail(dt);
         Draw(dt);
+    }
+
+    // L4 以上で跳んだ間は、カエルの後ろに金の粉を残す。
+    static float trailIn;
+
+    static void Trail(float dt)
+    {
+        var s = sim!;
+        if (s.State != FrogState.Air || s.LaunchLevel < 4)
+            return;
+        trailIn = trailIn - dt;
+        if (trailIn > 0.0f)
+            return;
+        trailIn = 0.04f;
+        Fx.Burst(W(s, s.FX, s.FY + 0.35f), Gold(1.8f), 1, 0.6f, 0.09f, 0.0f);
     }
 
     // 題名の間、カエルはときどき小さく跳ねる。
@@ -329,7 +346,10 @@ public static class Game
             if (e.A > 1)
                 Stage.Kick(1.12f, 0.9f);
             else
+            {
                 Stage.BootPop = 0.0f;
+                Stage.Kick(1.18f, 0.82f);
+            }
             Sound.Play("pluck", e.A >= p.Levels ? 0.6f : 0.45f, Sound.Note(e.A * 2 - 2), Pan(s, s.FX));
         }
         else if (e.Kind == SimEventKind.Bounce)

@@ -143,7 +143,8 @@ public static class Fx
             float size = s.Size * (1.0f - k * k);
             var q = Quat.FromAxisAngle(s.Axis, s.Ang);
             var model = Mat4.Translate(s.P) * Mat4.FromQuat(q) * Mat4.Scale(Vec3.Splat(size));
-            r.Draw(Stage.ShardMesh, model, new Draw3dOpts { Tint = s.C });
+            // 破片は影を落とさない (Blend を付けた draw は影の pass に入らない)。描く回数を減らすため。
+            r.Draw(Stage.ShardMesh, model, new Draw3dOpts { Tint = s.C, Blend = Blends.Alpha });
         }
         foreach (var g in rings)
         {

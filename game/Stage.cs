@@ -287,6 +287,16 @@ public static class Stage
             });
             var tint = Color.Rgb(1.0f + 3.0f * v.Glow, 1.0f + 0.4f * v.Glow, 1.0f + 0.4f * v.Glow);
             r.Draw(mesh, model, new Draw3dOpts { Bones = bones, Tint = tint });
+            // 突進中は後ろに残像を引く
+            if (sn.Kind == 3 && sn.Moving)
+            {
+                for (int i = 1; i <= 3; i++)
+                {
+                    var ghost = Mat4.Translate(new Vec3(wx - sn.Dir * 0.32f * i, 0.0f, lz)) * Mat4.RotateY(sn.Dir > 0 ? 0.0f : (float)Math.PI)
+                        * Mat4.Scale(new Vec3(sx * pop, sy * pop, pop));
+                    r.Draw(mesh, ghost, new Draw3dOpts { Bones = bones, Tint = Color.Rgb(1.0f, 0.4f, 0.4f, 0.28f / i), Blend = Blends.Alpha });
+                }
+            }
 
             // 越えた印
             if (s.State == FrogState.Air && s.Crossed.Contains(sn.Id))
@@ -329,6 +339,13 @@ public static class Stage
         {
             rz = MathUtil.Clamp(s.VY * 0.045f, -0.6f, 0.5f);
             legs = 1.0f;
+        }
+        else if (s.State == FrogState.Growing)
+        {
+            // トゲの手前まで伸ばしたら、小刻みに震える (見た目だけ)
+            float danger = MathUtil.Saturate((s.Boot / s.SafeBoot - 0.85f) / 0.15f);
+            x = x + (float)Math.Sin(Time * 95.0f) * 0.025f * danger;
+            rz = (float)Math.Sin(Time * 71.0f) * 0.05f * danger;
         }
         var model = Mat4.Translate(new Vec3(x, y, z)) * Mat4.RotateY(ry) * Mat4.RotateZ(rz)
             * Mat4.Scale(new Vec3(SquashX, SquashY, 1.0f / Math.Max(0.6f, (SquashX + SquashY) * 0.5f)));

@@ -47,8 +47,10 @@
 
 | Event | Visual Response | Tag Reference |
 |:---|:---|:---|
-| ブーツを伸ばす | 長靴が伸び、段階の金のベルトが光る。トゲに近づくとトゲが赤く光る | #oversized-telescoping-boots |
-| 離す | 長靴が革と金の破片になって砕ける。カエルが伸びて飛び出す | #shatter-on-release |
+| 押し始める | カエルが一度沈み、長靴が弾んで現れる | #oversized-telescoping-boots |
+| ブーツを伸ばす | 長靴が伸び、段階の金のベルトが光る。トゲに近づくとトゲが赤く光り、カエルが小刻みに震える | #oversized-telescoping-boots |
+| 離す | 長靴が革と金の破片になって砕ける。カエルが伸びて飛び出す。L4 以上で跳ぶと、飛んでいる間に金の粉を残す | #shatter-on-release |
+| 赤が突進する | 止まっている間は震えて赤く光り、突進中は後ろに半透明の残像を引く | #white-cyclorama-diorama |
 | 越える | 越えたかたつむりの上に金の点が灯る。カエルの上の数が大きくなる | #oversized-telescoping-boots |
 | 踏む | かたつむりが平たく潰れ、殻が殻の色の破片に砕ける。床に輪が広がる。カエルが潰れてから伸びて跳ね上がる | #shatter-on-release |
 | 着地して得点 | 金の数字が弾け、破片が得点の表示へ飛ぶ。数が多いほど大きく、画面が揺れる | #oversized-telescoping-boots |

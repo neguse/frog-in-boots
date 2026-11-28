@@ -10,6 +10,7 @@
 | Viewport dimensions | 720 x 1280 |
 | Mobile friendly | 印を付ける。Orientation は Portrait |
 | Fullscreen button | 印を付ける |
+| SharedArrayBuffer support | 付けない (lub の Web の player はスレッドも SharedArrayBuffer も使わない) |
 | Cover image | `docs/itch/cover.png` (630 x 500) |
 | Screenshots | `docs/itch/title.jpg`、`docs/itch/play-*.jpg` (720 x 1280) |
 | Genre | Action |

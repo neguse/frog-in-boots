@@ -1,50 +1,38 @@
-// lub の入口。入力を Sim に渡し、Sim の状態と出来事を絵文字の 2D で描く。
+// lub の入口。入力を Sim に渡し、Sim の出来事を演出 (Stage / Fx / Hud) に渡す。
 
 using System;
 using System.Collections.Generic;
 using Lub;
 using Lubx;
 
-public readonly record struct Popup(string Text, float X, float Y, float Age, float Life, Color Tint, float Scale);
-
 public enum Screen { Title = 0, Play = 1, Dying = 2, Over = 3 }
-
-// 踏まれて潰れたかたつむりの残像。
-public readonly record struct Ghost(float X, int Kind, int Dir, float Age);
 
 public static class Game
 {
-    const int LW = 720;
-    const int LH = 1280;
-    const float Ppm = 80.0f;
-    const float GroundY = 1060.0f;
     // 規則を変えたら上げる。記録はこの版の規則でだけ再生できる。
     const int RulesVersion = 4;
+    const float ShockSec = 0.45f;
 
-    static SpriteBatch? batch;
-    static Text? font;
-    static Atlas? frogTex;
-    static Atlas? snailTex;
-    static Atlas? bootTex;
-    static Atlas? boomTex;
-    static Atlas? starTex;
-    static Atlas? whiteTex;
     static FixedStep? step;
-
     static SimParams prm = new SimParams();
     static Sim? sim;
     static Screen screen = Screen.Title;
     static float screenTime;
+    static float titleK = 1.0f;
     static int best;
     static int seedCounter = 1;
     static int runSeed;
     static bool lastHeld;
     static List<int> toggles = new List<int>();
-    static List<Popup> popups = new List<Popup>();
-    static List<Ghost> ghosts = new List<Ghost>();
-    static List<float> path = new List<float>();
-    static List<int> warnWalls = new List<int>();
-    static List<int> warnKinds = new List<int>();
+    // 時間を止める残り秒 (踏んだ瞬間と、死んだ瞬間)
+    static float freeze;
+
+    // 死んで落ちていくカエル
+    static float shock;
+    static Vec3 fallPos = new Vec3(0, 0, 0);
+    static Vec3 fallVel = new Vec3(0, 0, 0);
+    static float fallRot;
+    static Vec3 hitAt = new Vec3(0, 0, 0);
 
     // 環境変数で自動で遊ぶ: TTH_BOT=<ボットの名前> か TTH_REPLAY=<seed>;<押した/離した tick の列>。
     static string? botName;
@@ -53,15 +41,6 @@ public static class Game
     static List<int>? replayToggles;
     static int replayAt;
     static bool replayHeld;
-
-    // 死んでからの演出
-    static float shock;
-    static float fallX;
-    static float fallY;
-    static float fallVy;
-    static float fallRot;
-    static float boomX;
-    static float boomY;
 
     public static void OnInit()
     {
@@ -79,69 +58,47 @@ public static class Game
             }
         }
         if (Sys.IsWeb())
-            App.Config(new ConfigOpts { Width = LW, Height = LH });
+            App.Config(new ConfigOpts { Width = Hud.LW, Height = Hud.LH });
         else
             App.Config(new ConfigOpts { Width = 540, Height = 960 });
     }
 
-    public static void OnExport()
+    public static void OnReload()
     {
-        LoadResources();
+        Stage.Invalidate();
     }
 
-    static bool LoadResources()
+    public static void OnExport()
     {
-        batch ??= new SpriteBatch("tth/batch", LW, LH);
-        frogTex ??= Atlas.FromPng("tth/frog", "data/emoji/1f438.png");
-        snailTex ??= Atlas.FromPng("tth/snail", "data/emoji/1f40c.png");
-        bootTex ??= Atlas.FromPng("tth/boot", "data/emoji/1f462.png");
-        boomTex ??= Atlas.FromPng("tth/boom", "data/emoji/1f4a5.png");
-        starTex ??= Atlas.FromPng("tth/star", "data/emoji/2b50.png");
-        if (whiteTex == null)
-        {
-            var px = new List<int>();
-            for (int i = 0; i < 4 * 4 * 4; i++)
-                px.Add(255);
-            whiteTex = Atlas.FromPixels("tth/white", 4, 4, px, 1);
-        }
-        bool ok = batch.Ensure();
-        ok = frogTex.Ensure() && ok;
-        ok = snailTex.Ensure() && ok;
-        ok = bootTex.Ensure() && ok;
-        ok = boomTex.Ensure() && ok;
-        ok = starTex.Ensure() && ok;
-        ok = whiteTex.Ensure() && ok;
-        Io.LoadBytes("data/fonts/MPLUS1p-subset.ttf", out var ttf, out _, out _, out _);
-        if (ttf == null)
-            return false;
-        font ??= new Text("tth/font", "data/fonts/MPLUS1p-subset.ttf", 64);
-        font.Ensure();
-        return ok;
+        Hud.Load();
+        Stage.Build();
+        var r = Stage.R!;
+        Stage.Configure(r, 0.0f);
+        r.Begin(Stage.MakeCamera(0.0f));
+        r.End();
+        Hud.Begin();
+        Hud.DrawText("0", 0, 0, 100, Color.Hex(0xffffff), true);
+        Hud.End();
     }
 
     public static void OnFrame(float dt)
     {
-        if (!LoadResources())
+        if (!Hud.Load())
             return;
+        Stage.Build();
+        sim ??= new Sim(1, prm);
         step ??= new FixedStep();
         step.Frame(dt, tickDt => Tick());
-        for (int i = ghosts.Count - 1; i >= 0; i--)
-        {
-            var g = ghosts[i];
-            if (g.Age + dt > 0.45f)
-                ghosts.RemoveAt(i);
-            else
-                ghosts[i] = g with { Age = g.Age + dt };
-        }
-        for (int i = popups.Count - 1; i >= 0; i--)
-        {
-            var p = popups[i];
-            if (p.Age + dt > p.Life)
-                popups.RemoveAt(i);
-            else
-                popups[i] = p with { Age = p.Age + dt, Y = p.Y - 60.0f * dt };
-        }
-        Draw();
+
+        float vdt = freeze > 0.0f ? 0.0f : dt;
+        Stage.Update(vdt);
+        Fx.Update(vdt);
+        Hud.Update(dt);
+        float titleTarget = screen == Screen.Title ? 1.0f : 0.0f;
+        titleK = titleK + (titleTarget - titleK) * Math.Min(1.0f, dt * 4.0f);
+        if (screen == Screen.Dying)
+            UpdateDying(dt);
+        Draw(dt);
     }
 
     static bool Held()
@@ -189,8 +146,10 @@ public static class Game
             return;
         }
         if (screen == Screen.Dying)
+            return;
+        if (freeze > 0.0f)
         {
-            StepDying();
+            freeze = freeze - Sim.Dt;
             return;
         }
         var s = sim!;
@@ -220,56 +179,72 @@ public static class Game
         sim = new Sim(runSeed, prm);
         screen = Screen.Play;
         screenTime = 0.0f;
+        freeze = 0.0f;
+        shock = 0.0f;
         // 開始の tap は押しっぱなしとして持ち越さない。
         lastHeld = false;
         toggles.Clear();
-        popups.Clear();
-        ghosts.Clear();
-        warnWalls.Clear();
-        warnKinds.Clear();
-        foreach (var e in sim.Events)
-            OnSimEvent(sim, e);
+        Fx.Clear();
+        Hud.Clear();
+        Stage.ResetRun();
     }
 
-    static float Sx(float x) => x * Ppm;
-    static float Sy(float y) => GroundY - y * Ppm;
+    static Vec3 W(Sim s, float x, float y) => new Vec3(Stage.Wx(s.P, x), y, 0.0f);
+
+    static Color Gold(float k) => Color.Rgb(1.0f * k, 0.78f * k, 0.24f * k);
 
     static void OnSimEvent(Sim s, SimEvent e)
     {
-        if (e.Kind == SimEventKind.Stomp)
+        var p = s.P;
+        if (e.Kind == SimEventKind.Launch)
         {
-            ghosts.Add(new Ghost(e.X, e.B, s.VX > 0.0f ? -1 : 1, 0.0f));
-            AddPopup($"STOMP x{s.Crossed.Count}", Sx(e.X), Sy(prm.SnailH) - 40.0f, 0.8f, Color.Hex(0xffe14d), 0.6f);
-        }
-        else if (e.Kind == SimEventKind.Cross)
-        {
-            AddPopup("+1", Sx(e.X), Sy(prm.SnailH) - 30.0f, 0.7f, Color.Hex(0xffffff), 0.6f);
+            Stage.Kick(0.78f, 1.32f);
+            // ブーツは金の破片になって砕ける
+            float h = Math.Max(0.3f, e.X);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                for (float y = 0.2f; y < h; y += 0.45f)
+                    Fx.Burst(new Vec3(Stage.Wx(p, s.FX), y, side * 0.19f), Gold(1.3f), 2, 3.5f, 0.16f, 0.2f);
+            }
+            Fx.Burst(W(s, s.FX, 0.1f), Gold(1.3f), 4, 3.0f, 0.18f, 0.5f);
         }
         else if (e.Kind == SimEventKind.Land)
         {
+            Stage.Kick(1.32f, 0.68f);
+            Fx.AddRing(W(s, s.FX, 0.02f), 0.2f, 0.9f, Color.Rgb(0.55f, 0.5f, 0.45f, 0.5f), 0.35f, true);
             if (e.A > 0)
             {
-                string t = $"+{(int)e.X}";
-                AddPopup(t, Sx(s.FX), Sy(1.6f), 1.2f, Color.Hex(0xffe14d), 0.9f + 0.1f * e.A);
-                AddPopup($"{e.A} x L{e.B}", Sx(s.FX), Sy(1.0f), 1.0f, Color.Hex(0xffffff), 0.5f);
+                int pts = (int)e.X;
+                Hud.AddPopup($"+{pts}", W(s, s.FX, 1.5f), 1.1f, Gold(1.0f), 1.0f + 0.15f * e.A);
+                Fx.Burst(W(s, s.FX, 0.6f), Gold(1.6f), 4 + e.A * 4, 5.0f + e.A, 0.2f, 0.9f);
+                Fx.Shake(0.04f + 0.03f * e.A);
+                Hud.ScorePunch = 1.0f;
             }
         }
-        else if (e.Kind == SimEventKind.Warn)
+        else if (e.Kind == SimEventKind.Cross)
         {
-            warnWalls.Add(e.A);
-            warnKinds.Add(e.B);
+            Fx.AddRing(W(s, e.X, 1.15f), 0.05f, 0.45f, Gold(2.0f), 0.3f, false);
         }
-        else if (e.Kind == SimEventKind.Spawn)
+        else if (e.Kind == SimEventKind.Stomp)
         {
-            for (int i = 0; i < warnWalls.Count; i++)
-            {
-                if (warnWalls[i] == e.A && warnKinds[i] == e.B)
-                {
-                    warnWalls.RemoveAt(i);
-                    warnKinds.RemoveAt(i);
-                    break;
-                }
-            }
+            var c = Color.Hex(Models.ShellColors[e.B]);
+            Fx.Burst(W(s, e.X, 0.35f), Color.Rgb(c.R * 1.2f, c.G * 1.2f, c.B * 1.2f), 16, 6.5f, 0.2f, 0.6f);
+            Fx.Burst(W(s, e.X, 0.2f), Color.Hex(Models.Ink), 6, 4.0f, 0.14f, 0.3f);
+            Fx.AddRing(W(s, e.X, 0.03f), 0.3f, 1.4f, Color.Rgb(1.0f, 1.0f, 1.0f, 0.8f), 0.35f, true);
+            Stage.Kick(1.35f, 0.65f);
+            Fx.Shake(0.1f);
+            Hud.AddPopup($"STOMP x{s.Crossed.Count}", W(s, e.X, 1.0f), 0.8f, Color.Hex(Models.Ink), 0.7f);
+            freeze = 0.05f;
+        }
+        else if (e.Kind == SimEventKind.Level)
+        {
+            if (e.A > 1)
+                Stage.Kick(1.12f, 0.9f);
+        }
+        else if (e.Kind == SimEventKind.Bounce)
+        {
+            float x = e.A < 0 ? 0.0f : p.Width;
+            Fx.AddRing(W(s, x, s.FY + 0.4f), 0.1f, 0.6f, Color.Rgb(0.2f, 0.2f, 0.25f, 0.6f), 0.25f, false);
         }
         else if (e.Kind == SimEventKind.Death)
         {
@@ -277,51 +252,44 @@ public static class Game
         }
     }
 
-    static void AddPopup(string text, float x, float y, float life, Color tint, float scale)
-    {
-        popups.Add(new Popup(text, x, y, 0.0f, life, tint, scale));
-    }
-
     static void BeginDying(Sim s, SimEvent e)
     {
+        var p = s.P;
         screen = Screen.Dying;
         screenTime = 0.0f;
-        shock = 0.35f;
-        fallX = s.FX;
-        fallY = s.FY;
-        fallVy = 9.0f;
+        shock = ShockSec;
+        freeze = ShockSec;
+        fallPos = W(s, s.FX, s.FY);
+        fallVel = new Vec3(0.0f, 9.0f, -5.5f);
         fallRot = 0.0f;
-        boomX = s.FX;
-        boomY = s.FY + prm.FrogR;
+        hitAt = W(s, s.FX, s.FY + p.FrogR);
         if (e.A == (int)DeathCause.Spikes)
         {
-            boomY = prm.Ceiling;
-            fallVy = 0.0f;
+            hitAt = W(s, s.FX, p.Ceiling);
+            fallVel = new Vec3(0.0f, 0.0f, -5.5f);
         }
         foreach (var sn in s.Snails)
         {
             if (sn.Id == e.B)
-            {
-                boomX = (s.FX + sn.X) * 0.5f;
-                boomY = e.A == (int)DeathCause.Boots ? Math.Min(s.FY, prm.SnailH * 0.5f) : (s.FY + prm.FrogR + prm.SnailH * 0.5f) * 0.5f;
-            }
+                hitAt = W(s, (s.FX + sn.X) * 0.5f, e.A == (int)DeathCause.Boots ? Math.Min(s.FY, p.SnailH * 0.5f) : (s.FY + p.FrogR + p.SnailH * 0.5f) * 0.5f);
         }
+        Fx.Shake(0.25f);
         if (s.Score > best)
             best = s.Score;
         SaveRun(s);
     }
 
-    static void StepDying()
+    static void UpdateDying(float dt)
     {
         if (shock > 0.0f)
         {
-            shock = shock - Sim.Dt;
+            shock = shock - dt;
             return;
         }
-        fallVy = fallVy - 30.0f * Sim.Dt;
-        fallY = fallY + fallVy * Sim.Dt;
-        fallRot = fallRot + 9.0f * Sim.Dt;
-        if (Sy(fallY) > LH + 200.0f)
+        fallVel = new Vec3(fallVel.X, fallVel.Y - 24.0f * dt, fallVel.Z);
+        fallPos = fallPos + fallVel * dt;
+        fallRot = fallRot + 7.0f * dt;
+        if (fallPos.Y < -9.0f)
         {
             screen = Screen.Over;
             screenTime = 0.0f;
@@ -331,7 +299,7 @@ public static class Game
     // 人のプレイを記録し、ボットの腕前を合わせるのに使う。
     static void SaveRun(Sim s)
     {
-        if (Sys.IsWeb())
+        if (Sys.IsWeb() || Auto())
             return;
         Io.LoadText("save/tth/runs.txt", out var text, out _, out var status, out _);
         if (status == Io.Status.Pending)
@@ -340,322 +308,100 @@ public static class Game
         Io.SaveText("save/tth/runs.txt", (text ?? "") + line);
     }
 
-    static Color KindColor(int kind)
+    static void Draw(float dt)
     {
-        if (kind == 1)
-            return Color.Rgb(1.0f, 0.88f, 0.2f);
-        if (kind == 2)
-            return Color.Rgb(0.35f, 0.6f, 1.0f);
-        if (kind == 3)
-            return Color.Rgb(1.0f, 0.3f, 0.3f);
-        if (kind == 4)
-            return Color.Rgb(0.72f, 0.4f, 1.0f);
-        return Color.Rgb(0.55f, 1.0f, 0.5f);
+        var s = sim!;
+        var r = Stage.R!;
+        float dusk = screen == Screen.Title ? 0.0f : MathUtil.Saturate(s.Time / 150.0f);
+        Stage.Configure(r, dusk);
+        Stage.Shake = Fx.ShakeOffset();
+        r.Begin(Stage.MakeCamera(EaseInOut(titleK)));
+        Stage.DrawStatic(r, screen == Screen.Play ? s : null);
+        bool dying = screen == Screen.Dying || screen == Screen.Over;
+        if (screen != Screen.Title)
+        {
+            Stage.DrawWarnings(r, s);
+            Stage.DrawSnails(r, s, freeze > 0.0f ? 0.0f : dt, freeze > 0.0f);
+            if (screen == Screen.Play)
+                Stage.DrawPath(r, s);
+        }
+        float gray = dying ? 1.0f : 0.0f;
+        Stage.DrawFrog(r, s, dying, fallPos, fallRot, gray);
+        Fx.Draw(r);
+        r.End();
+        var vp = r.ViewProj ?? Mat4.Identity();
+        DrawHud(s, vp);
     }
 
-    static void Draw()
+    static float EaseInOut(float t) => t * t * (3.0f - 2.0f * t);
+
+    static void DrawHud(Sim s, Mat4 vp)
     {
-        var b = batch!;
-        Gfx.BeginPass(new PassOpts
+        var ink = Color.Hex(Models.Ink);
+        var gold = Color.Hex(Models.Gold);
+        float cx = Hud.LW * 0.5f;
+        Hud.Begin();
+        if (screen == Screen.Title)
         {
-            Target = Gfx.MainTex,
-            ClearColor = new float[] { 0.86f, 0.92f, 0.84f, 1.0f },
-        });
-
-        b.Begin();
-        b.Rect(0, GroundY, LW, LH - GroundY, Color.Hex(0x5d7f3a));
-        b.Rect(0, GroundY, LW, 10, Color.Hex(0x7ea84c));
-        b.Rect(0, 0, 8, GroundY, Color.Hex(0x9fb39a));
-        b.Rect(LW - 8, 0, 8, GroundY, Color.Hex(0x9fb39a));
-        if (sim != null)
-        {
-            for (int k = 1; k < prm.Levels; k++)
-            {
-                float y = Sy(sim.LevelStart(k));
-                b.Rect(0, y, 18, 3, Color.Hex(0xb9c7b4));
-            }
-        }
-        b.Flush();
-        DrawSpikes(b);
-
-        if (sim != null)
-            DrawWorld(sim, b);
-
-        b.Begin();
-        DrawPopups(b);
-        DrawHud(b);
-        b.Flush();
-
-        if (shock > 0.0f && screen == Screen.Dying)
-        {
-            b.Begin();
-            b.Rect(0, 0, LW, LH, Color.Rgb(1.0f, 1.0f, 1.0f, Math.Clamp(shock / 0.35f, 0.0f, 1.0f) * 0.6f));
-            b.Flush();
+            float a = 1.0f - MathUtil.Saturate((1.0f - titleK) * 3.0f);
+            Hud.DrawText("TAP TO HOP", cx, 300.0f, 150.0f, Color.Rgb(ink.R, ink.G, ink.B, a), true);
+            Hud.DrawText("WITH GROWING BOOTS", cx, 372.0f, 56.0f, Color.Rgb(0.85f, 0.6f, 0.1f, a), false);
+            float blink = (float)Math.Sin(screenTime * 5.0f) * 0.5f + 0.5f;
+            Hud.DrawText("HOLD TO GROW  /  RELEASE TO HOP", cx, 520.0f, 42.0f, Color.Rgb(ink.R, ink.G, ink.B, 0.75f * a), false);
+            Hud.DrawText("TAP TO START", cx, 640.0f, 72.0f, Color.Rgb(ink.R, ink.G, ink.B, (0.35f + 0.65f * blink) * a), false);
+            if (best > 0)
+                Hud.DrawText($"BEST {best}", cx, 1230.0f, 48.0f, Color.Rgb(ink.R, ink.G, ink.B, 0.6f * a), false);
+            Hud.End();
+            return;
         }
 
-        Gfx.EndPass();
-    }
-
-    // 天井のトゲ。先が Ceiling の高さに並ぶ。
-    static void DrawSpikes(SpriteBatch b)
-    {
-        float tip = Sy(prm.Ceiling);
-        float half = 20.0f;
-        var ink = Color.Hex(0x3b4a38);
-        b.Begin();
-        b.Rect(0, tip - half - 26.0f, LW, 26.0f, ink);
-        for (float x = 18.0f; x < LW; x += 36.0f)
-            b.Sprite(whiteTex!, new Rect(0, 0, 4, 4), x, tip - half, half * 1.414f, half * 1.414f, 0.785398f, ink);
-        b.Flush();
-    }
-
-    // かたつむりを描く中心と大きさ。止まっていると潰れ、突進する色は身構えて震える。
-    static void SnailPose(Sim s, Snail sn, out float sx, out float cy, out float w, out float h)
-    {
-        var kind = prm.Kinds[sn.Kind];
-        float t = s.Time;
-        w = 80.0f;
-        h = 80.0f;
-        float bob = 0.0f;
-        if (sn.Moving)
-            bob = (float)Math.Abs(Math.Sin(t * 10.0f + sn.Id)) * 4.0f;
-        else
-        {
-            w = 86.0f;
-            h = 68.0f;
-        }
-        cy = GroundY - h * 0.5f + 4.0f - bob;
-        sx = Sx(sn.X);
-        if (!sn.Moving && sn.Kind == 3)
-            sx = sx + (float)Math.Sin(t * 70.0f) * 3.0f * (1.0f - sn.Timer / kind.Stop);
-    }
-
-    static void DrawWorld(Sim s, SpriteBatch b)
-    {
-        float t = s.Time;
-
-        // かたつむりの絵と、踏まれた残像
-        b.Begin();
-        foreach (var sn in s.Snails)
-        {
-            SnailPose(s, sn, out float sx, out float cy, out float w, out float h);
-            b.Sprite(snailTex!, new Rect(0, 0, 72, 72), sx, cy, sn.Dir > 0 ? -w : w, h, 0.0f);
-        }
-        foreach (var g in ghosts)
-        {
-            float k = g.Age / 0.45f;
-            float gw = 90.0f + 30.0f * k;
-            float gh = 26.0f * (1.0f - k) + 4.0f;
-            float a = 1.0f - k;
-            b.Sprite(snailTex!, new Rect(0, 0, 72, 72), Sx(g.X), GroundY - gh * 0.5f, g.Dir > 0 ? -gw : gw, gh, 0.0f, Color.Rgb(1.0f, 1.0f, 1.0f, a));
-            var c = KindColor(g.Kind);
-            b.Disc(Sx(g.X), GroundY - gh * 0.5f, 18.0f + 40.0f * k, Color.Rgb(c.R, c.G, c.B, a * 0.6f));
-        }
-        b.Flush();
-
-        // 殻の色、トゲ、止まっている残り時間、予告。絵の上に重ねるので層を分ける。
-        b.Begin();
-        foreach (var sn in s.Snails)
-        {
-            var kind = prm.Kinds[sn.Kind];
-            if (!kind.Thorny)
-                continue;
-            SnailPose(s, sn, out float sx, out float cy, out float w, out float h);
-            float shellX = sx + (sn.Dir > 0 ? -w : w) * 0.14f;
-            for (int k = 0; k < 5; k++)
-            {
-                float a = 3.14159f * (0.1f + 0.2f * k);
-                float r = w * 0.3f;
-                float tx = shellX - (float)Math.Cos(a) * r;
-                float ty = cy + h * 0.05f - (float)Math.Sin(a) * r;
-                b.Sprite(whiteTex!, new Rect(0, 0, 4, 4), tx, ty, 14.0f, 14.0f, 0.785398f + a, Color.Hex(0x2b3a28));
-            }
-        }
-        foreach (var sn in s.Snails)
-        {
-            var kind = prm.Kinds[sn.Kind];
-            SnailPose(s, sn, out float sx, out float cy, out float w, out float h);
-            var c = KindColor(sn.Kind);
-            if (!sn.Moving)
-                c = Color.Rgb(c.R * 0.75f, c.G * 0.75f, c.B * 0.75f);
-            float shellX = sx + (sn.Dir > 0 ? -w : w) * 0.14f;
-            b.Disc(shellX, cy + h * 0.05f, w * 0.27f, Color.Hex(0x2b3a28));
-            b.Disc(shellX, cy + h * 0.05f, w * 0.23f, c);
-            if (s.State == FrogState.Air && s.Crossed.Contains(sn.Id))
-                b.Disc(Sx(sn.X), Sy(prm.SnailH) - 40.0f, 10.0f, Color.Hex(0xffffff));
-            // 止まっている間は、残り時間を点の数で見せる。
-            if (!sn.Moving && Sim.Stops(kind))
-            {
-                int pips = 6;
-                int left = (int)Math.Ceiling(sn.Timer / kind.Stop * pips);
-                for (int k = 0; k < pips; k++)
-                {
-                    float px = sx + (k - (pips - 1) * 0.5f) * 13.0f;
-                    float py = GroundY - 92.0f;
-                    if (k < left)
-                        b.Disc(px, py, 6.0f, Color.Hex(0x2b3a28));
-                    else
-                        b.Disc(px, py, 3.0f, Color.Hex(0x2b3a28, 0.35f));
-                }
-            }
-        }
-        for (int i = 0; i < warnWalls.Count; i++)
-        {
-            float blink = (float)Math.Sin(t * 18.0f) > 0.0f ? 1.0f : 0.35f;
-            var c = KindColor(warnKinds[i]);
-            float x = warnWalls[i] < 0 ? 26.0f : LW - 26.0f;
-            b.Disc(x, GroundY - 30.0f, 22.0f, Color.Rgb(c.R, c.G, c.B, blink));
-        }
-        b.Flush();
-
-        // ブーツ
-        if (s.State == FrogState.Growing)
-        {
-            b.Begin();
-            float top = Sy(s.Boot);
-            float bw = prm.BootHalfW * Ppm;
-            b.Rect(Sx(s.FX) - bw, top, bw * 2.0f, GroundY - top, Color.Hex(0x8a2f2a));
-            for (int k = 1; k < prm.Levels; k++)
-            {
-                float lv = s.LevelStart(k);
-                if (lv > s.Boot)
-                    break;
-                b.Rect(Sx(s.FX) - bw - 4.0f, Sy(lv) - 3.0f, bw * 2.0f + 8.0f, 6.0f, Color.Hex(0xf2d16b));
-            }
-            b.Flush();
-            b.Begin();
-            float bootS = 64.0f;
-            float bootW = s.Facing > 0 ? -bootS : bootS;
-            b.Sprite(bootTex!, new Rect(0, 0, 72, 72), Sx(s.FX), GroundY - bootS * 0.5f, bootW, bootS, 0.0f);
-            b.Flush();
-
-            // 今離したときの軌跡
-            b.Begin();
-            s.PredictPath(path, 200);
-            for (int i = 0; i + 1 < path.Count; i += 2)
-            {
-                if ((i / 2) % 4 != 0 && i + 2 < path.Count)
-                    continue;
-                bool last = i + 2 >= path.Count;
-                float px = Sx(path[i]);
-                float py = Sy(path[i + 1] + prm.FrogR);
-                if (last)
-                {
-                    b.Disc(px, GroundY - 4.0f, 16.0f, Color.Hex(0x2b3a28, 0.85f));
-                    b.Disc(px, GroundY - 4.0f, 9.0f, Color.Hex(0xffe14d));
-                }
-                else
-                {
-                    b.Disc(px, py, 6.0f, Color.Hex(0x2b3a28, 0.8f));
-                }
-            }
-            b.Flush();
-        }
-
-        // カエル
-        b.Begin();
-        float fy = s.FY;
-        float fx = s.FX;
-        float rot = 0.0f;
-        if (screen == Screen.Dying || screen == Screen.Over)
-        {
-            fx = fallX;
-            fy = fallY;
-            rot = fallRot;
-        }
-        else if (s.State == FrogState.Air)
-        {
-            rot = -s.VX * 0.04f;
-        }
-        float fw = 76.0f;
-        float fh = 76.0f;
-        if (s.State == FrogState.Growing)
-        {
-            fw = 72.0f + 4.0f * (float)Math.Sin(t * 30.0f);
-            fh = fw;
-        }
-        // 着地硬直の間は潰れて、まだ伸ばせないことを見せる。
-        if (screen == Screen.Play && s.State == FrogState.Ground && s.Lag > 0.0f)
-        {
-            float k = s.Lag / prm.LandLag;
-            fw = 76.0f * (1.0f + 0.25f * k);
-            fh = 76.0f * (1.0f - 0.3f * k);
-        }
-        b.Sprite(frogTex!, new Rect(0, 0, 72, 72), Sx(fx), GroundY - fy * Ppm - fh * 0.5f, fw, fh, rot);
-        if (screen == Screen.Play)
-        {
-            // 前の向きの印
-            float ax = Sx(fx) + s.Facing * 46.0f;
-            b.Disc(ax, Sy(fy + 0.47f), 7.0f, Color.Hex(0x2b4a22));
-            b.Disc(ax + s.Facing * 14.0f, Sy(fy + 0.47f), 4.0f, Color.Hex(0x2b4a22));
-        }
-        if (screen == Screen.Dying && shock > 0.0f)
-        {
-            float bs = 150.0f * (1.0f + (0.35f - shock) * 1.5f);
-            b.Sprite(boomTex!, new Rect(0, 0, 72, 72), Sx(boomX), Sy(boomY), bs, bs, 0.0f);
-        }
-        b.Flush();
+        float punch = 1.0f + 0.25f * Hud.ScorePunch;
+        Hud.DrawText($"{s.Score}", cx, 140.0f, 120.0f * punch, ink, true);
+        Hud.DrawText($"BEST {Math.Max(best, s.Score)}", Hud.LW - 90.0f, 60.0f, 36.0f, Color.Rgb(ink.R, ink.G, ink.B, 0.55f), false);
 
         if (screen == Screen.Play && s.State == FrogState.Air && s.Crossed.Count > 0)
         {
-            b.Begin();
-            DrawCentered(b, $"x{s.Crossed.Count}", Sx(s.FX), Sy(s.FY + 1.3f), 0.7f, Color.Hex(0xffffff));
-            b.Flush();
+            var sp = Hud.Project(vp, W(s, s.FX, s.FY + 1.6f));
+            if (sp != null)
+                Hud.DrawText($"x{s.Crossed.Count}", sp.Value.X, sp.Value.Y, 60.0f + 12.0f * s.Crossed.Count, gold, true);
         }
         if (screen == Screen.Play && s.State == FrogState.Growing)
         {
-            b.Begin();
-            int lv = s.LevelOf(s.Boot);
-            DrawCentered(b, $"L{lv}", Sx(s.FX) - s.Facing * 70.0f, Sy(s.FY + 0.3f), 0.6f, Color.Hex(0xf2d16b));
-            b.Flush();
+            var sp = Hud.Project(vp, W(s, s.FX - s.Facing * 0.75f, s.FY + 0.3f));
+            if (sp != null)
+                Hud.DrawText($"L{s.LevelOf(s.Boot)}", sp.Value.X, sp.Value.Y, 54.0f, gold, true);
         }
-    }
+        Hud.DrawPopups(vp);
 
-    static void DrawCentered(SpriteBatch b, string text, float cx, float baseline, float scale, Color tint)
-    {
-        var f = font!;
-        float w = f.Width(text, scale);
-        f.Draw(b, text, cx - w * 0.5f + 3.0f, baseline + 3.0f, Color.Rgb(0.0f, 0.0f, 0.0f, tint.A * 0.45f), scale);
-        f.Draw(b, text, cx - w * 0.5f, baseline, tint, scale);
-    }
-
-    static void DrawPopups(SpriteBatch b)
-    {
-        foreach (var p in popups)
+        if (screen == Screen.Dying && shock > 0.0f)
         {
-            float a = 1.0f - p.Age / p.Life;
-            DrawCentered(b, p.Text, p.X, p.Y, p.Scale, Color.Rgb(p.Tint.R, p.Tint.G, p.Tint.B, a));
+            Hud.Layer();
+            float k = 1.0f - shock / ShockSec;
+            Hud.Rect(0, 0, Hud.LW, Hud.LH, Color.Rgb(1.0f, 1.0f, 1.0f, (1.0f - k) * 0.75f));
+            var hp = Hud.Project(vp, hitAt);
+            if (hp != null)
+            {
+                for (int i = 0; i < 18; i++)
+                {
+                    float a = i * 0.349f + 0.1f;
+                    float r0 = 60.0f + 500.0f * k;
+                    float r1 = r0 + 120.0f + 200.0f * (1.0f - k);
+                    Hud.Ray(hp.Value.X, hp.Value.Y, a, r0, r1, 10.0f * (1.0f - k) + 2.0f, ink);
+                }
+            }
         }
-    }
-
-    static void DrawHud(SpriteBatch b)
-    {
-        var white = Color.Hex(0xffffff);
-        var ink = Color.Hex(0x2b3a28);
-        if (screen == Screen.Title)
-        {
-            DrawCentered(b, "TAP TO HOP", LW * 0.5f, 360.0f, 1.4f, ink);
-            DrawCentered(b, "with growing boots", LW * 0.5f, 430.0f, 0.6f, ink);
-            DrawCentered(b, "hold: grow boots", LW * 0.5f, 600.0f, 0.55f, ink);
-            DrawCentered(b, "release: hop forward", LW * 0.5f, 650.0f, 0.55f, ink);
-            DrawCentered(b, "don't touch the snails", LW * 0.5f, 700.0f, 0.55f, ink);
-            float blink = (float)Math.Sin(screenTime * 5.0f) * 0.5f + 0.5f;
-            DrawCentered(b, "TAP TO START", LW * 0.5f, 880.0f, 0.8f, Color.Rgb(ink.R, ink.G, ink.B, 0.4f + 0.6f * blink));
-            if (best > 0)
-                DrawCentered(b, $"BEST {best}", LW * 0.5f, 1180.0f, 0.6f, white);
-            return;
-        }
-        var s = sim!;
-        DrawCentered(b, $"{s.Score}", LW * 0.5f, 110.0f, 1.2f, ink);
-        DrawCentered(b, $"BEST {Math.Max(best, s.Score)}", LW * 0.5f, 165.0f, 0.42f, ink);
         if (screen == Screen.Over)
         {
-            DrawCentered(b, "GAME OVER", LW * 0.5f, 520.0f, 1.2f, ink);
-            DrawCentered(b, $"{s.Score}", LW * 0.5f, 640.0f, 1.0f, ink);
+            Hud.Layer();
+            float a = MathUtil.Saturate(screenTime * 4.0f);
+            Hud.Rect(0, 430, Hud.LW, 330, Color.Rgb(0.96f, 0.94f, 0.9f, 0.85f * a));
+            Hud.DrawText("GAME OVER", cx, 560.0f, 130.0f, Color.Rgb(ink.R, ink.G, ink.B, a), true);
+            Hud.DrawText($"{s.Score}", cx, 660.0f, 90.0f, Color.Rgb(0.85f, 0.6f, 0.1f, a), false);
             if (s.Score >= best && s.Score > 0)
-                DrawCentered(b, "NEW BEST!", LW * 0.5f, 710.0f, 0.6f, Color.Hex(0xd0702a));
+                Hud.DrawText("NEW BEST!", cx, 720.0f, 48.0f, Color.Rgb(0.9f, 0.3f, 0.2f, a), false);
             if (screenTime > 0.6f)
-                DrawCentered(b, "TAP TO RETRY", LW * 0.5f, 860.0f, 0.7f, ink);
+                Hud.DrawText("TAP TO RETRY", cx, 880.0f, 64.0f, ink, false);
         }
+        Hud.End();
     }
 }

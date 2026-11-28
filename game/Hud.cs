@@ -1,0 +1,134 @@
+// 3D の上に重ねる 2D の表示: 得点、ポップアップ、題名、ゲームオーバー、ショックの閃光。
+// 論理 720x1280 px (左上が原点) で描く。
+
+using System;
+using System.Collections.Generic;
+using Lub;
+using Lubx;
+
+// 世界の点に付いて浮かび上がる文字。
+public readonly record struct Popup(string Text, Vec3 At, float Age, float Life, Color Tint, float Scale);
+
+public static class Hud
+{
+    public const int LW = 720;
+    public const int LH = 1280;
+
+    static SpriteBatch? batch;
+    static Text? big;
+    static Text? small;
+    static Atlas? white;
+    static List<Popup> popups = new List<Popup>();
+    public static float ScorePunch;
+
+    public static bool Load()
+    {
+        batch ??= new SpriteBatch("tth/hud", LW, LH);
+        if (white == null)
+        {
+            var px = new List<int>();
+            for (int i = 0; i < 4 * 4 * 4; i++)
+                px.Add(255);
+            white = Atlas.FromPixels("tth/white", 4, 4, px, 1);
+        }
+        bool ok = batch.Ensure() && white.Ensure();
+        Io.LoadBytes("data/fonts/BebasNeue-Regular.ttf", out var ttf, out _, out _, out _);
+        if (ttf == null)
+            return false;
+        big ??= new Text("tth/bebas_big", "data/fonts/BebasNeue-Regular.ttf", 128, 1024);
+        small ??= new Text("tth/bebas_small", "data/fonts/BebasNeue-Regular.ttf", 56, 512);
+        big.Ensure();
+        small.Ensure();
+        return ok;
+    }
+
+    public static void Clear()
+    {
+        popups.Clear();
+        ScorePunch = 0.0f;
+    }
+
+    public static void AddPopup(string text, Vec3 at, float life, Color tint, float scale)
+    {
+        popups.Add(new Popup(text, at, 0.0f, life, tint, scale));
+    }
+
+    public static void Update(float dt)
+    {
+        for (int i = popups.Count - 1; i >= 0; i--)
+        {
+            var p = popups[i];
+            if (p.Age + dt > p.Life)
+                popups.RemoveAt(i);
+            else
+                popups[i] = p with { Age = p.Age + dt, At = new Vec3(p.At.X, p.At.Y + dt * 0.9f, p.At.Z) };
+        }
+        ScorePunch = Math.Max(0.0f, ScorePunch - dt * 3.0f);
+    }
+
+    public static Vec3? Project(Mat4 vp, Vec3 w)
+    {
+        return Camera3d.Project(vp, w.X, w.Y, w.Z, LW, LH);
+    }
+
+    static void Centered(SpriteBatch b, Text f, string s, float cx, float baseline, float scale, Color tint, bool shadow)
+    {
+        float w = f.Width(s, scale);
+        if (shadow)
+            f.Draw(b, s, cx - w * 0.5f + 4.0f * scale, baseline + 4.0f * scale, Color.Rgb(0.0f, 0.0f, 0.0f, tint.A * 0.25f), scale);
+        f.Draw(b, s, cx - w * 0.5f, baseline, tint, scale);
+    }
+
+    public static void DrawText(string s, float cx, float baseline, float px, Color tint, bool shadow)
+    {
+        var b = batch!;
+        var f = px >= 70.0f ? big! : small!;
+        Centered(b, f, s, cx, baseline, px / f.Px, tint, shadow);
+    }
+
+    public static void Begin()
+    {
+        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, Load = Gfx.LoadAction.Load });
+        batch!.Begin();
+    }
+
+    public static void End()
+    {
+        batch!.Flush();
+        Gfx.EndPass();
+    }
+
+    // 文字の層を一度描き切って、次の層を上に重ねる。
+    public static void Layer()
+    {
+        batch!.Flush();
+        batch.Begin();
+    }
+
+    public static void Rect(float x, float y, float w, float h, Color c)
+    {
+        batch!.Rect(x, y, w, h, c);
+    }
+
+    // 中心 (cx, cy) から角度 a の向きに、r0 から r1 まで伸びる太さ w の線。
+    public static void Ray(float cx, float cy, float a, float r0, float r1, float w, Color c)
+    {
+        float mid = (r0 + r1) * 0.5f;
+        batch!.Sprite(white!, new Rect(0, 0, 4, 4), cx + (float)Math.Cos(a) * mid, cy + (float)Math.Sin(a) * mid, r1 - r0, w, a, c);
+    }
+
+    public static void DrawPopups(Mat4 vp)
+    {
+        foreach (var p in popups)
+        {
+            var sp = Project(vp, p.At);
+            if (sp == null)
+                continue;
+            float k = p.Age / p.Life;
+            float pop = k < 0.15f ? 0.6f + 0.4f * Stage.EaseOutBack(k / 0.15f) : 1.0f;
+            float a = k < 0.7f ? 1.0f : 1.0f - (k - 0.7f) / 0.3f;
+            var v = sp.Value;
+            DrawText(p.Text, v.X, v.Y, 64.0f * p.Scale * pop, Color.Rgb(p.Tint.R, p.Tint.G, p.Tint.B, a), true);
+        }
+    }
+}

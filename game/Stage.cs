@@ -1,0 +1,405 @@
+// 3D の舞台。Sim の状態を、白いホリゾントの上の模型として描く。
+// 座標: Sim の x (0..Width) は世界の X = x - Width / 2、Sim の y は世界の Y、遊ぶ面は Z = 0。カメラは -Z 側から見る。
+
+using System;
+using System.Collections.Generic;
+using Lub;
+using Lubx;
+
+// かたつむりごとの見た目の状態 (Sim には持たせない)。
+public sealed class SnailVis
+{
+    public float Phase;
+    public float Stop;
+    public float Born;
+    public float Glow;
+}
+
+public static class Stage
+{
+    public static R3d? R;
+    static bool built;
+    public static Mesh3d? FrogMesh;
+    public static Mesh3d? BootMesh;
+    static Mesh3d? cyclo;
+    static Mesh3d? plinth;
+    static Mesh3d? spikes;
+    public static Mesh3d? ShardMesh;
+    public static Mesh3d? RingMesh;
+    public static Mesh3d? Ball;
+    static Mesh3d? cyl;
+    static Mesh3d? chevron;
+    static List<Mesh3d> snails = new List<Mesh3d>();
+    static Dictionary<int, SnailVis> vis = new Dictionary<int, SnailVis>();
+    static List<float> path = new List<float>();
+
+    // カエルの見た目の状態
+    public static float SquashX = 1.0f;
+    public static float SquashY = 1.0f;
+    static float squashVx;
+    static float squashVy;
+    static float blink;
+    static float blinkIn = 2.0f;
+    public static float Time;
+    public static Vec3 Shake = new Vec3(0, 0, 0);
+
+    public static float Half(SimParams p) => p.Width * 0.5f;
+    public static float Wx(SimParams p, float x) => x - p.Width * 0.5f;
+
+    public static void Build()
+    {
+        if (built)
+            return;
+        R = new R3d("tth/r3d");
+        FrogMesh = new Mesh3d("tth/frog");
+        FrogMesh.Rebuild(Sdf.Mesh(Models.Frog(), 64));
+        BootMesh = new Mesh3d("tth/boot");
+        BootMesh.Rebuild(Sdf.Mesh(Models.Boot(), 40));
+        snails.Clear();
+        for (int k = 0; k < Models.ShellColors.Count; k++)
+        {
+            var m = new Mesh3d("tth/snail" + k);
+            m.Rebuild(Sdf.Mesh(Models.Snail(k), 64));
+            snails.Add(m);
+        }
+        plinth = new Mesh3d("tth/plinth");
+        var pb = new MeshBuilder();
+        pb.Box(new Vec3(-16.0f, -6.0f, -2.6f), new Vec3(16.0f, -0.35f, 7.0f), MeshBuilder.Rgb(Models.Ink), 0.0f, 0.7f);
+        plinth.Rebuild(pb.Build());
+        cyclo = new Mesh3d("tth/cyclo");
+        cyclo.Rebuild(Meshes.Cyclorama(16.0f, -2.6f, 3.0f, 4.5f, 40.0f));
+        spikes = new Mesh3d("tth/spikes");
+        spikes.Rebuild(Meshes.SpikeRow(4.75f, 10.25f, 0.42f, 0.38f, 0.5f));
+        ShardMesh = new Mesh3d("tth/shard");
+        ShardMesh.Rebuild(Meshes.Shard());
+        RingMesh = new Mesh3d("tth/ring");
+        RingMesh.Rebuild(Sdf.Mesh(Sdf.Torus(1.0f, 0.06f).Paint(0xFFFFFF), 72));
+        Ball = new Mesh3d("tth/ball");
+        Ball.Rebuild(Shapes3d.Sphere(10, 16));
+        cyl = new Mesh3d("tth/cyl");
+        cyl.Rebuild(Shapes3d.Cylinder(20));
+        chevron = new Mesh3d("tth/chevron");
+        chevron.Rebuild(Meshes.Chevron());
+        built = true;
+    }
+
+    // コードを書き換えた時にメッシュを作り直す。
+    public static void Invalidate()
+    {
+        built = false;
+    }
+
+    public static void ResetRun()
+    {
+        vis.Clear();
+        SquashX = 1.0f;
+        SquashY = 1.0f;
+        squashVx = 0.0f;
+        squashVy = 0.0f;
+    }
+
+    public static void Kick(float sx, float sy)
+    {
+        SquashX = sx;
+        SquashY = sy;
+    }
+
+    public static void Update(float dt)
+    {
+        Time = Time + dt;
+        // バネで 1 に戻す
+        float k = 260.0f;
+        float d = 16.0f;
+        squashVx = squashVx + ((1.0f - SquashX) * k - squashVx * d) * dt;
+        squashVy = squashVy + ((1.0f - SquashY) * k - squashVy * d) * dt;
+        SquashX = SquashX + squashVx * dt;
+        SquashY = SquashY + squashVy * dt;
+        blinkIn = blinkIn - dt;
+        if (blinkIn <= 0.0f)
+        {
+            blink = 0.12f;
+            blinkIn = 2.0f + (float)Math.Abs(Math.Sin(Time * 7.3f)) * 2.5f;
+        }
+        blink = Math.Max(0.0f, blink - dt);
+    }
+
+    public static void Configure(R3d r, float dusk)
+    {
+        r.Background = Color.Hex(0xF4EFE6);
+        // 手前の左上からの光。影は奥へ落ち、高く跳んだカエルの影が奥の壁に映る。
+        r.Light.Dir = new Vec3(-0.45f, 1.0f, -0.6f);
+        r.Light.Color = Color.Rgb(1.0f, 0.95f - 0.12f * dusk, 0.88f - 0.25f * dusk);
+        r.Light.Intensity = 2.2f;
+        r.Sky.Top = Color.Rgb(0.95f, 0.96f, 1.0f);
+        r.Sky.Bottom = Color.Rgb(0.98f, 0.93f, 0.86f);
+        r.Sky.Intensity = 1.0f;
+        r.Shadow.Enabled = true;
+        r.Shadow.Size = 2048;
+        r.Shadow.Center = new Vec3(0.0f, 6.0f, 4.0f);
+        r.Shadow.Extent = 14.0f;
+        r.Ssao.Enabled = true;
+        r.Ssao.Radius = 0.45f;
+        r.Ssao.Strength = 0.9f;
+        r.Bloom.Enabled = true;
+        r.Bloom.Threshold = 3.0f;
+        r.Bloom.Strength = 0.5f;
+        r.Exposure = 0.45f;
+        r.BlackEv = -7.0f;
+        r.WhiteEv = 3.0f;
+        r.Saturation = 1.2f;
+        r.Contrast = 1.0f;
+        r.Vignette = 0.22f;
+        r.Fog = new Renderer3dFog(Color.Hex(0xF4EFE6), 0.0025f);
+        r.Outline = null;
+        // 開発用: TTH_DEBUG=ao / bloom / hdr で中間の絵を見る。
+        r.DebugView = Environment.GetEnvironmentVariable("TTH_DEBUG");
+    }
+
+    // 開発用: TTH_CAM=ex,ey,ez,tx,ty,tz,fov でカメラを置き換える (モデルを寄って見る)。
+    static List<float>? devCam;
+    static bool devCamRead;
+
+    public static Camera MakeCamera(float titleK)
+    {
+        if (!devCamRead)
+        {
+            devCamRead = true;
+            var env = Environment.GetEnvironmentVariable("TTH_CAM");
+            if (env != null && env != "")
+            {
+                devCam = new List<float>();
+                foreach (var v in env.Split(','))
+                    devCam.Add(float.Parse(v));
+            }
+        }
+        if (devCam != null)
+        {
+            var d = devCam;
+            return new Camera { Eye = new Vec3(d[0], d[1], d[2]), Target = new Vec3(d[3], d[4], d[5]), Fov = d[6], Near = 0.1f, Far = 120.0f };
+        }
+        var eye = new Vec3(0.0f, 11.2f + titleK * 1.5f, -30.0f + titleK * 6.0f);
+        var target = new Vec3(0.0f, 5.35f + titleK * 0.5f, 0.0f);
+        return new Camera { Eye = eye + Shake, Target = target + Shake, Fov = 30.0f, Near = 1.0f, Far = 120.0f };
+    }
+
+    public static void DrawStatic(R3d r, Sim? s)
+    {
+        r.Draw(cyclo, Mat4.Identity());
+        r.Draw(plinth, Mat4.Identity());
+        float danger = 0.0f;
+        if (s != null && s.State == FrogState.Growing)
+            danger = MathUtil.Saturate((s.Boot / s.SafeBoot - 0.8f) / 0.2f);
+        var spikeTint = Color.Rgb(1.0f + 4.0f * danger, 1.0f + 0.3f * danger, 1.0f + 0.3f * danger);
+        // 梁は影を落とさない (Blend を付けた draw は影の pass に入らない)。影が奥の壁を横切る帯になるため。
+        r.Draw(spikes, Mat4.Identity(), new Draw3dOpts { Tint = spikeTint, Blend = Blends.Alpha });
+    }
+
+    static SnailVis VisOf(int id)
+    {
+        if (!vis.TryGetValue(id, out var v))
+        {
+            v = new SnailVis();
+            vis[id] = v;
+        }
+        return v;
+    }
+
+    public static void DrawSnails(R3d r, Sim s, float dt, bool frozen)
+    {
+        var p = s.P;
+        // 消えたかたつむりの見た目の状態を捨てる
+        var alive = new List<int>();
+        foreach (var sn in s.Snails)
+            alive.Add(sn.Id);
+        var drop = new List<int>();
+        foreach (var id in vis.Keys)
+        {
+            if (!alive.Contains(id))
+                drop.Add(id);
+        }
+        foreach (var id in drop)
+            vis.Remove(id);
+
+        foreach (var sn in s.Snails)
+        {
+            var kind = p.Kinds[sn.Kind];
+            var v = VisOf(sn.Id);
+            if (!frozen)
+            {
+                if (sn.Moving)
+                    v.Phase = v.Phase + kind.Speed * dt * 9.0f;
+                v.Stop = v.Stop + ((sn.Moving ? 0.0f : 1.0f) - v.Stop) * Math.Min(1.0f, dt * 12.0f);
+                v.Born = Math.Min(1.0f, v.Born + dt * 4.0f);
+                float windup = 0.0f;
+                if (sn.Kind == 3 && !sn.Moving)
+                    windup = MathUtil.Saturate(1.0f - sn.Timer / kind.Stop);
+                v.Glow = windup;
+            }
+            float wx = Wx(p, sn.X);
+            if (sn.Kind == 3 && !sn.Moving)
+                wx = wx + (float)Math.Sin(Time * 80.0f) * 0.03f * v.Glow;
+            float wave = sn.Moving ? (float)Math.Sin(v.Phase) : 0.0f;
+            float sx = 1.0f + 0.06f * wave - 0.04f * v.Stop;
+            float sy = 1.0f - 0.05f * wave - 0.08f * v.Stop;
+            float pop = 0.6f + 0.4f * EaseOutBack(v.Born);
+            var model = Mat4.Translate(new Vec3(wx, 0.0f, 0.0f)) * Mat4.RotateY(sn.Dir > 0 ? 0.0f : (float)Math.PI)
+                * Mat4.Scale(new Vec3(sx * pop, sy * pop, pop));
+            var mesh = snails[sn.Kind];
+            float stop = v.Stop;
+            float phase = v.Phase;
+            var bones = Bones.Pack(mesh.Data, (name, x, y, z) =>
+            {
+                if (name == "head")
+                    return Bones.PivotRot(x, y, z, Mat4.RotateZ(0.08f * (float)Math.Sin(phase * 0.5f) - 0.35f * stop)
+                        * Mat4.Scale(new Vec3(1.0f, 1.0f - 0.35f * stop, 1.0f)));
+                if (name == "tail")
+                    return Bones.PivotRot(x, y, z, Mat4.RotateZ(0.06f * (float)Math.Sin(phase + 1.2f)));
+                if (name == "shell")
+                    return Bones.PivotRot(x, y, z, Mat4.RotateZ(0.05f * (float)Math.Sin(phase + 2.0f) + 0.08f * stop));
+                return null;
+            });
+            var tint = Color.Rgb(1.0f + 3.0f * v.Glow, 1.0f + 0.4f * v.Glow, 1.0f + 0.4f * v.Glow);
+            r.Draw(mesh, model, new Draw3dOpts { Bones = bones, Tint = tint });
+
+            // 越えた印
+            if (s.State == FrogState.Air && s.Crossed.Contains(sn.Id))
+                r.Draw(Ball, Mat4.Translate(new Vec3(wx, 1.15f, 0.0f)) * Mat4.Scale(Vec3.Splat(0.09f)),
+                    new Draw3dOpts { Tint = Color.Rgb(4.0f, 3.0f, 0.8f), Blend = Blends.Alpha });
+            // 止まっている残り時間の点
+            if (!sn.Moving && Sim.Stops(kind))
+            {
+                int pips = 6;
+                int left = (int)Math.Ceiling(sn.Timer / kind.Stop * pips);
+                for (int i = 0; i < pips; i++)
+                {
+                    float px = wx + (i - (pips - 1) * 0.5f) * 0.14f;
+                    float rad = i < left ? 0.05f : 0.025f;
+                    r.Draw(Ball, Mat4.Translate(new Vec3(px, 1.0f, 0.0f)) * Mat4.Scale(Vec3.Splat(rad)),
+                        new Draw3dOpts { Tint = Color.Hex(Models.Ink), Blend = Blends.Alpha });
+                }
+            }
+        }
+    }
+
+    public static void DrawWarnings(R3d r, Sim s)
+    {
+        var p = s.P;
+        var count = new Dictionary<int, int>();
+        foreach (var w in s.Pending)
+        {
+            int n = count.ContainsKey(w.Edge) ? count[w.Edge] : 0;
+            count[w.Edge] = n + 1;
+            float pulse = 0.8f + 0.25f * (float)Math.Sin(Time * 14.0f);
+            float x = w.Edge < 0 ? -Half(p) + 0.55f : Half(p) - 0.55f;
+            var c = Color.Hex(Models.ShellColors[w.Kind]);
+            var model = Mat4.Translate(new Vec3(x, 0.0f, -0.9f - 0.55f * n)) * Mat4.RotateY(w.Edge < 0 ? 0.0f : (float)Math.PI)
+                * Mat4.Scale(new Vec3(0.55f * pulse, 1.0f, 0.55f * pulse));
+            r.Draw(chevron, model, new Draw3dOpts { Tint = Color.Rgb(c.R * 1.6f, c.G * 1.6f, c.B * 1.6f), Blend = Blends.Alpha });
+        }
+    }
+
+    // カエルとブーツ。fall が true の間は、死んで落ちていく姿を (fx, fy, fz, rot) で描く。
+    public static void DrawFrog(R3d r, Sim s, bool fall, Vec3 fallPos, float fallRot, float gray)
+    {
+        var p = s.P;
+        float x = Wx(p, s.FX);
+        float y = s.FY;
+        float z = 0.0f;
+        float rz = 0.0f;
+        float ry = s.Facing > 0 ? 0.0f : (float)Math.PI;
+        float legs = 0.0f;
+        if (fall)
+        {
+            x = fallPos.X;
+            y = fallPos.Y;
+            z = fallPos.Z;
+            rz = fallRot;
+        }
+        else if (s.State == FrogState.Air)
+        {
+            rz = MathUtil.Clamp(s.VY * 0.045f, -0.6f, 0.5f);
+            legs = 1.0f;
+        }
+        var model = Mat4.Translate(new Vec3(x, y, z)) * Mat4.RotateY(ry) * Mat4.RotateZ(rz)
+            * Mat4.Scale(new Vec3(SquashX, SquashY, 1.0f / Math.Max(0.6f, (SquashX + SquashY) * 0.5f)));
+        float bl = blink > 0.0f ? 0.15f : 1.0f;
+        if (fall)
+            bl = 0.15f;
+        float legRot = legs;
+        var bones = Bones.Pack(FrogMesh!.Data, (name, bx, by, bz) =>
+        {
+            if (name == "eye_l" || name == "eye_r")
+                return Bones.PivotRot(bx, by, bz, Mat4.Scale(new Vec3(1.0f, bl, 1.0f)));
+            if (name == "leg_l" || name == "leg_r")
+                return Bones.PivotRot(bx, by, bz, Mat4.RotateZ(0.9f * legRot) * Mat4.Translate(new Vec3(-0.08f * legRot, -0.05f * legRot, 0.0f)));
+            return null;
+        });
+        var tint = Color.Rgb(1.0f - 0.55f * gray, 1.0f - 0.35f * gray, 1.0f - 0.55f * gray);
+        r.Draw(FrogMesh, model, new Draw3dOpts { Bones = bones, Tint = tint });
+
+        if (!fall && s.State == FrogState.Growing)
+            DrawBoots(r, s, x, ry);
+    }
+
+    static void DrawBoots(R3d r, Sim s, float x, float ry)
+    {
+        float boot = s.Boot;
+        int level = s.LevelOf(boot);
+        for (int side = -1; side <= 1; side += 2)
+        {
+            float z = side * 0.19f;
+            float bx = x - 0.06f * (ry == 0.0f ? 1.0f : -1.0f);
+            r.Draw(BootMesh, Mat4.Translate(new Vec3(bx, 0.0f, z)) * Mat4.RotateY(ry));
+            // 柱は段階ごとに細くなる入れ子
+            float y0 = 0.2f;
+            for (int k = 0; k < s.P.Levels; k++)
+            {
+                float lo = Math.Max(y0, k == 0 ? y0 : s.LevelStart(k));
+                float hi = k + 1 < s.P.Levels ? s.LevelStart(k + 1) : 99.0f;
+                float top = Math.Min(hi, boot + 0.08f);
+                if (top <= lo)
+                    break;
+                float rad = 0.085f - 0.006f * k;
+                r.Draw(cyl, Mat4.Translate(new Vec3(bx, (lo + top) * 0.5f, z)) * Mat4.Scale(new Vec3(rad, top - lo, rad)),
+                    new Draw3dOpts { Tint = Color.Hex(Models.Gold) });
+                if (k > 0)
+                {
+                    float glow = level == k + 1 ? 2.2f : 1.0f;
+                    r.Draw(cyl, Mat4.Translate(new Vec3(bx, lo, z)) * Mat4.Scale(new Vec3(rad + 0.025f, 0.06f, rad + 0.025f)),
+                        new Draw3dOpts { Tint = Color.Rgb(glow, glow, glow * 0.95f) });
+                }
+            }
+        }
+    }
+
+    // 今離した時の軌跡と着地点。物ではないので影を落とさない (Blend を付けた draw は影の pass に入らない)。
+    public static void DrawPath(R3d r, Sim s)
+    {
+        if (s.State != FrogState.Growing)
+            return;
+        var p = s.P;
+        s.PredictPath(path, 240);
+        int n = path.Count / 2;
+        for (int i = 3; i < n - 1; i += 4)
+        {
+            r.Draw(Ball, Mat4.Translate(new Vec3(Wx(p, path[i * 2]), path[i * 2 + 1] + 0.35f, 0.0f)) * Mat4.Scale(Vec3.Splat(0.055f)),
+                new Draw3dOpts { Tint = Color.Hex(Models.Ink), Blend = Blends.Alpha });
+        }
+        if (n > 0)
+        {
+            float lx = Wx(p, path[(n - 1) * 2]);
+            r.Draw(cyl, Mat4.Translate(new Vec3(lx, 0.01f, 0.0f)) * Mat4.Scale(new Vec3(0.32f, 0.02f, 0.32f)),
+                new Draw3dOpts { Tint = Color.Hex(Models.Ink), Blend = Blends.Alpha });
+            r.Draw(cyl, Mat4.Translate(new Vec3(lx, 0.03f, 0.0f)) * Mat4.Scale(new Vec3(0.22f, 0.02f, 0.22f)),
+                new Draw3dOpts { Tint = Color.Rgb(2.2f, 1.6f, 0.4f), Blend = Blends.Alpha });
+        }
+    }
+
+    public static float EaseOutBack(float t)
+    {
+        float c1 = 1.70158f;
+        float c3 = c1 + 1.0f;
+        float u = t - 1.0f;
+        return 1.0f + c3 * u * u * u + c1 * u * u;
+    }
+}

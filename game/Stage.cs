@@ -45,6 +45,12 @@ public static class Stage
     public static Vec3 Shake = new Vec3(0, 0, 0);
     // 続けて踏んだ時に、カメラが一瞬寄る量 (画角を縮める割合)。すぐ 0 に戻る。
     public static float ZoomPunch;
+    // 死んだ瞬間の見せ方: ぶつかった相手 (トゲなら -1) だけを赤く脈打たせ、ほかのかたつむりを暗くする (Dim 0..1)。カエルは目を見開く。
+    public static int KillerId = -2;
+    public static float Dim;
+    public static bool Shocked;
+    // 空中で押している (踏めば高く跳ねる構え)。カエルが脚を縮めて、少し光る。
+    public static bool AirHold;
     // カメラが寄る先 (世界の座標)。寄った分だけ、狙いをここへずらす。
     public static Vec3 ZoomFocus = new Vec3(0, 0, 0);
 
@@ -192,42 +198,6 @@ public static class Stage
         r.DebugView = Environment.GetEnvironmentVariable("TTH_DEBUG");
     }
 
-    // 開発用: TTH_CAM=ex,ey,ez,tx,ty,tz,fov でカメラを置き換える (モデルを寄って見る)。
-    static List<float>? devCam;
-    static bool devCamRead;
-
-    public static Camera MakeCamera(float titleK, float focusX)
-    {
-        if (!devCamRead)
-        {
-            devCamRead = true;
-            var env = Environment.GetEnvironmentVariable("TTH_CAM");
-            if (env != null && env != "")
-            {
-                devCam = new List<float>();
-                foreach (var v in env.Split(','))
-                    devCam.Add(float.Parse(v));
-            }
-        }
-        if (devCam != null)
-        {
-            var d = devCam;
-            return new Camera { Eye = new Vec3(d[0], d[1], d[2]), Target = new Vec3(d[3], d[4], d[5]), Fov = d[6], Near = 0.1f, Far = 120.0f };
-        }
-        // ゲームの間は全体を、題名の間はカエルに寄って写す。titleK (0..1) で間をつなぐ。
-        var gameEye = new Vec3(0.0f, 11.2f, -30.0f);
-        var gameTarget = new Vec3(0.0f, 5.35f, 0.0f);
-        var titleEye = new Vec3(focusX + 0.5f, 3.4f, -13.5f);
-        var titleTarget = new Vec3(focusX + 0.3f, 2.5f, 0.0f);
-        var eye = gameEye.Lerp(titleEye, titleK);
-        var target = gameTarget.Lerp(titleTarget, titleK);
-        var pull = (ZoomFocus - target) * Math.Min(1.0f, ZoomPunch * 2.5f);
-        pull = new Vec3(pull.X, pull.Y, 0.0f);
-        eye = eye + pull;
-        target = target + pull;
-        return new Camera { Eye = eye + Shake, Target = target + Shake, Fov = 30.0f * (1.0f - ZoomPunch), Near = 1.0f, Far = 120.0f };
-    }
-
     public static void DrawStatic(R3d r, Sim? s)
     {
         r.Draw(cyclo, Mat4.Identity(), new Draw3dOpts { Tint = C(day.Paper) });
@@ -245,6 +215,8 @@ public static class Stage
         float danger = 0.0f;
         if (s != null && s.State == FrogState.Growing)
             danger = MathUtil.Saturate((s.Boot / s.SafeBoot - 0.8f) / 0.2f);
+        if (Dim > 0.0f && KillerId == -1)
+            danger = 0.6f + 0.4f * (float)Math.Abs(Math.Sin(Time * 18.0f));
         var spikeTint = Color.Rgb(1.0f + 4.0f * danger, 1.0f + 0.3f * danger, 1.0f + 0.3f * danger);
         // 梁は影を落とさない (Blend を付けた draw は影の pass に入らない)。影が奥の壁を横切る帯になるため。
         r.Draw(spikes, Mat4.Identity(), new Draw3dOpts { Tint = spikeTint, Blend = Blends.Alpha });
@@ -316,6 +288,19 @@ public static class Stage
                 return null;
             });
             var tint = Color.Rgb(1.0f + 3.0f * v.Glow, 1.0f + 0.4f * v.Glow, 1.0f + 0.4f * v.Glow);
+            if (Dim > 0.0f)
+            {
+                if (sn.Id == KillerId)
+                {
+                    float beat = 1.0f + 2.5f * (float)Math.Abs(Math.Sin(Time * 18.0f));
+                    tint = Color.Rgb(beat, 0.55f, 0.5f);
+                }
+                else
+                {
+                    float d = 1.0f - 0.65f * Dim;
+                    tint = Color.Rgb(d, d, d);
+                }
+            }
             r.Draw(mesh, model, new Draw3dOpts { Bones = bones, Tint = tint });
             // 突進中は後ろに残像を引く
             if (sn.Kind == 3 && sn.Moving)
@@ -368,7 +353,7 @@ public static class Stage
         else if (s.State == FrogState.Air)
         {
             rz = MathUtil.Clamp(s.VY * 0.045f, -0.6f, 0.5f);
-            legs = 1.0f;
+            legs = AirHold ? 1.6f : 1.0f;
         }
         else if (s.State == FrogState.Growing)
         {
@@ -382,6 +367,9 @@ public static class Stage
         float bl = blink > 0.0f ? 0.15f : 1.0f;
         if (fall)
             bl = 0.15f;
+        // 死んだ瞬間は目を見開いて固まる
+        if (Shocked)
+            bl = 1.5f;
         float legRot = legs;
         var bones = Bones.Pack(FrogMesh!.Data, (name, bx, by, bz) =>
         {
@@ -392,6 +380,11 @@ public static class Stage
             return null;
         });
         var tint = Color.Rgb(1.0f - 0.55f * gray, 1.0f - 0.35f * gray, 1.0f - 0.55f * gray);
+        if (AirHold && !fall)
+        {
+            float glow = 1.25f + 0.15f * (float)Math.Sin(Time * 30.0f);
+            tint = Color.Rgb(glow, glow, glow * 0.85f);
+        }
         r.Draw(FrogMesh, model, new Draw3dOpts { Bones = bones, Tint = tint });
 
         if (!fall && s.State == FrogState.Growing)

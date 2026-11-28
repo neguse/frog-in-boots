@@ -11,7 +11,7 @@ public static class Game
 {
     // 規則を変えたら上げる。記録はこの版の規則でだけ再生できる。
     const int RulesVersion = 5;
-    const float ShockSec = 0.45f;
+    const float ShockSec = 1.0f;
 
     static FixedStep? step;
     static SimParams prm = new SimParams();
@@ -20,6 +20,10 @@ public static class Game
     static float screenTime;
     static float titleK = 1.0f;
     static int best;
+    static bool muted;
+    // 最高点の保存先 (Web は IndexedDB)。読み終わるまでは保存しない。
+    const string BestPath = "save/frog-in-boots/best.txt";
+    static bool bestLoaded;
     static int seedCounter = 1;
     static int runSeed;
     static bool lastHeld;
@@ -94,7 +98,7 @@ public static class Game
         Stage.Build();
         var r = Stage.R!;
         Stage.Configure(r, Day.At(Day.TitleTime));
-        r.Begin(Stage.MakeCamera(0.0f, 0.0f));
+        r.Begin(Cam.Make(0.0f, 0.0f));
         r.End();
         Hud.Begin();
         Hud.DrawText("0", 0, 0, 100, Color.Hex(0xffffff), true);
@@ -108,6 +112,7 @@ public static class Game
         Stage.Build();
         sim ??= new Sim(1, prm);
         step ??= new FixedStep();
+        LoadBest();
         // 続けて踏んだ直後は、一瞬だけ時間をゆっくり進める
         float timeScale = 1.0f;
         if (slowmo > 0.0f)
@@ -127,11 +132,56 @@ public static class Game
         titleK = titleK + (titleTarget - titleK) * Math.Min(1.0f, dt * 4.0f);
         if (screen == Screen.Dying)
             UpdateDying(dt);
+        float deathTarget = screen == Screen.Dying && shock > 0.0f ? 1.0f : 0.0f;
+        Cam.DeathK = Cam.DeathK + (deathTarget - Cam.DeathK) * Math.Min(1.0f, dt * (deathTarget > 0.0f ? 10.0f : 3.0f));
+        float overTarget = screen == Screen.Over ? 1.0f : 0.0f;
+        Cam.OverK = Cam.OverK + (overTarget - Cam.OverK) * Math.Min(1.0f, dt * (overTarget > 0.0f ? 1.5f : 4.0f));
+        Cam.Update(dt, Stage.Wx(sim!.P, sim.FX));
+        Stage.AirHold = screen == Screen.Play && sim.State == FrogState.Air && lastHeld;
+        Stage.Dim = screen == Screen.Dying && shock > 0.0f ? Math.Min(1.0f, Stage.Dim + dt * 8.0f) : Math.Max(0.0f, Stage.Dim - dt * 3.0f);
+        Stage.Shocked = screen == Screen.Dying && shock > 0.0f;
+        UpdateIdle(dt);
         if (screen == Screen.Title)
             UpdateTitle(dt);
         if (screen == Screen.Play && freeze <= 0.0f)
             Trail(dt);
         Draw(dt);
+    }
+
+    // 遊んでいる間、地上で押さずにいる秒。押さない人にだけ「押せば跳べる」と合図する。
+    static float idleTime;
+
+    static void UpdateIdle(float dt)
+    {
+        var s = sim!;
+        if (screen != Screen.Play || s.State != FrogState.Ground || lastHeld)
+        {
+            idleTime = 0.0f;
+            return;
+        }
+        idleTime = idleTime + dt;
+    }
+
+    static void DrawIdleHint(Sim s, Mat4 vp)
+    {
+        if (screen != Screen.Play || idleTime < 2.0f)
+            return;
+        var at = Hud.Project(vp, W(s, s.FX, s.FY + 0.5f));
+        if (at == null)
+            return;
+        float t = idleTime - 2.0f;
+        float a = MathUtil.Saturate(t * 4.0f);
+        // タップを表す、カエルから広がる輪
+        for (int i = 0; i < 2; i++)
+        {
+            float k = (t * 1.2f + i * 0.5f) % 1.0f;
+            Hud.Disc(at.Value.X, at.Value.Y, 30.0f + 90.0f * k, Color.Rgb(1.0f, 0.78f, 0.24f, 0.35f * (1.0f - k) * a));
+        }
+        Hud.Layer();
+        float bounce = 1.0f + 0.08f * (float)Math.Abs(Math.Sin(t * 6.0f));
+        float x = MathUtil.Clamp(at.Value.X, 170.0f, Hud.LW - 170.0f);
+        Logo.Pop(Hud.Batch, "TAP TO HOP!", x, at.Value.Y - 110.0f, 64.0f * bounce, 1.0f, 1.0f, Color.Rgb(1.0f, 0.78f, 0.24f, a), Color.Rgb(0.07f, 0.07f, 0.09f, a));
+        Hud.Layer();
     }
 
     // L4 以上で跳んだ間は、カエルの後ろに金の粉を残す。
@@ -180,7 +230,9 @@ public static class Game
     // 背景の和音と、伸びるブーツの唸り。
     static void PlayLoops()
     {
-        Audio.MasterVolume(0.7f);
+        if (Input.KeyPressed("m"))
+            muted = !muted;
+        Audio.MasterVolume(muted ? 0.0f : 0.7f);
         // 背景の和音は、死んでからもう一度始めるまで止める。
         if (screen == Screen.Title || screen == Screen.Play)
             Sound.Loop("pad", "pad", screen == Screen.Title ? 0.45f : 0.28f);
@@ -192,10 +244,20 @@ public static class Game
         }
     }
 
+    // 遊ぶボタン: マウス (タッチ) と、これらのキーのどれでも同じ 1 つのボタンとして扱う。
+    static List<string> buttonKeys = new List<string> { "space", "enter", "up", "z", "x", "w" };
+
     static bool Held()
     {
         var s = step!;
-        return Input.MouseDown() || Input.KeyDown("space") || s.MousePressed() || s.KeyPressed("space");
+        if (Input.MouseDown() || s.MousePressed())
+            return true;
+        foreach (var k in buttonKeys)
+        {
+            if (Input.KeyDown(k) || s.KeyPressed(k))
+                return true;
+        }
+        return false;
     }
 
     static bool Tapped()
@@ -203,7 +265,14 @@ public static class Game
         if (Auto())
             return true;
         var s = step!;
-        return s.MousePressed() || s.KeyPressed("space");
+        if (s.MousePressed())
+            return true;
+        foreach (var k in buttonKeys)
+        {
+            if (s.KeyPressed(k))
+                return true;
+        }
+        return false;
     }
 
     static bool Auto() => (botName != null && botName != "") || replayToggles != null;
@@ -232,7 +301,7 @@ public static class Game
         }
         if (screen == Screen.Over)
         {
-            if (screenTime > 0.6f && Tapped())
+            if (screenTime > 0.4f && Tapped())
                 StartRun();
             return;
         }
@@ -285,6 +354,8 @@ public static class Game
         Hud.Clear();
         Stage.ResetRun();
         Stage.Snapshot(sim);
+        Stage.KillerId = -2;
+        idleTime = 0.0f;
     }
 
     static Vec3 W(Sim s, float x, float y) => new Vec3(Stage.Wx(s.P, x), y, 0.0f);
@@ -431,6 +502,8 @@ public static class Game
         fallVel = new Vec3(0.0f, 9.0f, -5.5f);
         fallRot = 0.0f;
         hitAt = W(s, s.FX, s.FY + p.FrogR);
+        Stage.KillerId = e.A == (int)DeathCause.Spikes ? -1 : e.B;
+        Stage.Kick(0.85f, 1.25f);
         if (e.A == (int)DeathCause.Spikes)
         {
             hitAt = W(s, s.FX, p.Ceiling);
@@ -446,7 +519,11 @@ public static class Game
         Sound.Play("impact", 0.9f, 1.0f, Pan(s, s.FX));
         Sound.Later(ShockSec, "fall", 0.6f, 1.0f);
         if (s.Score > best)
+        {
             best = s.Score;
+            if (bestLoaded && !Auto())
+                Io.SaveText(BestPath, $"{best}");
+        }
         SaveRun(s);
     }
 
@@ -460,7 +537,7 @@ public static class Game
         fallVel = new Vec3(fallVel.X, fallVel.Y - 24.0f * dt, fallVel.Z);
         fallPos = fallPos + fallVel * dt;
         fallRot = fallRot + 7.0f * dt;
-        if (fallPos.Y < -9.0f)
+        if (fallPos.Y < -3.0f)
         {
             screen = Screen.Over;
             screenTime = 0.0f;
@@ -468,6 +545,18 @@ public static class Game
             Sound.Later(0.12f, "pluck", 0.45f, Sound.Note(2) * 0.5f);
             Sound.Later(0.24f, "pluck", 0.5f, Sound.Note(0) * 0.5f);
         }
+    }
+
+    static void LoadBest()
+    {
+        if (bestLoaded)
+            return;
+        Io.LoadText(BestPath, out var text, out _, out var status, out _);
+        if (status == Io.Status.Pending)
+            return;
+        bestLoaded = true;
+        if (text != null && int.TryParse(text.Trim(), out var v))
+            best = Math.Max(best, v);
     }
 
     // 人のプレイを記録し、ボットの腕前を合わせるのに使う。
@@ -499,9 +588,12 @@ public static class Game
         bool dead = screen == Screen.Dying || screen == Screen.Over;
         r.Chroma = chromaPulse + 0.03f * shockK;
         r.Flash = Math.Min(0.8f, flashPulse + 0.7f * shockK * shockK);
-        r.Desaturate = dead ? (shock > 0.0f ? 0.9f : 0.55f) : 0.0f;
+        r.Desaturate = dead ? (shock > 0.0f ? 0.35f : 0.55f) : 0.0f;
         Stage.Shake = Fx.ShakeOffset();
-        r.Begin(Stage.MakeCamera(EaseInOut(titleK), Stage.Wx(s.P, s.FX)));
+        float fx = Stage.Wx(s.P, s.FX);
+        Cam.TitleK = EaseInOut(titleK);
+        Cam.HitAt = hitAt;
+        r.Begin(Cam.Make(fx, s.FY));
         Stage.DrawStatic(r, screen == Screen.Play ? s : null);
         bool dying = screen == Screen.Dying || screen == Screen.Over;
         if (screen != Screen.Title)
@@ -588,6 +680,8 @@ public static class Game
         Hud.Begin();
         if (showFps)
             Hud.DrawText($"{(int)Sys.ActualFps()} FPS", 80.0f, 50.0f, 36.0f, Color.Rgb(0.9f, 0.2f, 0.2f), false);
+        if (muted)
+            Hud.DrawText("MUTED (M)", 90.0f, 96.0f, 32.0f, Color.Rgb(ink.R, ink.G, ink.B, 0.55f), false);
         if (screen == Screen.Title)
         {
             float a = 1.0f - MathUtil.Saturate((1.0f - titleK) * 3.0f);
@@ -623,6 +717,7 @@ public static class Game
         }
         if (screen == Screen.Play)
             DrawWarnings(s, vp);
+        DrawIdleHint(s, vp);
         Hud.DrawPopups(vp);
         Hud.DrawPraise(vp);
 
@@ -651,7 +746,7 @@ public static class Game
             Hud.DrawText($"{s.Score}", cx, 660.0f, 90.0f, Color.Rgb(0.85f, 0.6f, 0.1f, a), false);
             if (s.Score >= best && s.Score > 0)
                 Hud.DrawText("NEW BEST!", cx, 720.0f, 48.0f, Color.Rgb(0.9f, 0.3f, 0.2f, a), false);
-            if (screenTime > 0.6f)
+            if (screenTime > 0.4f)
                 Hud.DrawText("TAP TO RETRY", cx, 880.0f, 64.0f, ink, false);
         }
         Hud.End();

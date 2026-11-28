@@ -159,7 +159,7 @@ static class Program
     }
 
     static string Header() =>
-        "bot      | surv p25/med/p75 (s)  | score mean/med/p90     | pts/min | jumps/min | N/jump | levels(1..5)        | death: ground/boots/air | capped";
+        "bot      | surv p25/med/p75 (s)  | score mean/med/p90     | pts/min | jumps/min | N/jump | levels(1..5)        | death: grnd/boot/air/spike | capped";
 
     static string Row(string name, RunResult[] rs)
     {
@@ -177,8 +177,9 @@ static class Program
         int dGround = rs.Count(r => !r.Capped && r.Cause == DeathCause.Body && r.DiedIn != FrogState.Air);
         int dBoots = rs.Count(r => !r.Capped && r.Cause == DeathCause.Boots);
         int dAir = rs.Count(r => !r.Capped && r.Cause == DeathCause.Body && r.DiedIn == FrogState.Air);
+        int dSpikes = rs.Count(r => !r.Capped && r.Cause == DeathCause.Spikes);
         int capped = rs.Count(r => r.Capped);
-        return $"{name,-8} | {Q(surv, .25f),5:F1} {Q(surv, .5f),5:F1} {Q(surv, .75f),5:F1}      | {score.Average(),6:F0} {Q(score, .5f),6:F0} {Q(score, .9f),6:F0} | {ppm,7:F0} | {jpm,9:F1} | {npj,6:F2} | {lvs} | {dGround,5} {dBoots,5} {dAir,5}       | {capped}";
+        return $"{name,-8} | {Q(surv, .25f),5:F1} {Q(surv, .5f),5:F1} {Q(surv, .75f),5:F1}      | {score.Average(),6:F0} {Q(score, .5f),6:F0} {Q(score, .9f),6:F0} | {ppm,7:F0} | {jpm,9:F1} | {npj,6:F2} | {lvs} | {dGround,4} {dBoots,4} {dAir,4} {dSpikes,5}    | {capped}";
     }
 
     // 最後の 4 秒の様子を 0.1 秒ごとに出す。

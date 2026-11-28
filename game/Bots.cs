@@ -173,7 +173,8 @@ public sealed class PlannerBot : IBot
         return true;
     }
 
-    int MaxHold(Sim s) => (int)Math.Ceiling(s.P.BootMax / (s.P.GrowSpeed * Sim.Dt)) + 1;
+    // これより長く押すとトゲに届く。
+    int MaxHold(Sim s) => (int)Math.Ceiling(s.SafeBoot / (s.P.GrowSpeed * Sim.Dt));
 
     void Plan(Sim s, out int bestWait, out int bestHold)
     {

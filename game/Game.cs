@@ -15,6 +15,8 @@ public static class Game
     const int LH = 1280;
     const float Ppm = 80.0f;
     const float GroundY = 1060.0f;
+    // 規則を変えたら上げる。記録はこの版の規則でだけ再生できる。
+    const int RulesVersion = 2;
 
     static SpriteBatch? batch;
     static Text? font;
@@ -23,6 +25,7 @@ public static class Game
     static Atlas? bootTex;
     static Atlas? boomTex;
     static Atlas? starTex;
+    static Atlas? whiteTex;
     static FixedStep? step;
 
     static SimParams prm = new SimParams();
@@ -90,12 +93,20 @@ public static class Game
         bootTex ??= Atlas.FromPng("tth/boot", "data/emoji/1f462.png");
         boomTex ??= Atlas.FromPng("tth/boom", "data/emoji/1f4a5.png");
         starTex ??= Atlas.FromPng("tth/star", "data/emoji/2b50.png");
+        if (whiteTex == null)
+        {
+            var px = new List<int>();
+            for (int i = 0; i < 4 * 4 * 4; i++)
+                px.Add(255);
+            whiteTex = Atlas.FromPixels("tth/white", 4, 4, px, 1);
+        }
         bool ok = batch.Ensure();
         ok = frogTex.Ensure() && ok;
         ok = snailTex.Ensure() && ok;
         ok = bootTex.Ensure() && ok;
         ok = boomTex.Ensure() && ok;
         ok = starTex.Ensure() && ok;
+        ok = whiteTex.Ensure() && ok;
         Io.LoadBytes("data/fonts/MPLUS1p-subset.ttf", out var ttf, out _, out _, out _);
         if (ttf == null)
             return false;
@@ -264,6 +275,11 @@ public static class Game
         fallRot = 0.0f;
         boomX = s.FX;
         boomY = s.FY + prm.FrogR;
+        if (e.A == (int)DeathCause.Spikes)
+        {
+            boomY = prm.Ceiling;
+            fallVy = 0.0f;
+        }
         foreach (var sn in s.Snails)
         {
             if (sn.Id == e.B)
@@ -302,16 +318,18 @@ public static class Game
         Io.LoadText("save/tth/runs.txt", out var text, out _, out var status, out _);
         if (status == Io.Status.Pending)
             return;
-        string line = $"seed={runSeed} ticks={s.Tick} score={s.Score} cause={(int)s.Cause} toggles={string.Join(",", toggles)}\n";
+        string line = $"rules={RulesVersion} seed={runSeed} ticks={s.Tick} score={s.Score} cause={(int)s.Cause} toggles={string.Join(",", toggles)}\n";
         Io.SaveText("save/tth/runs.txt", (text ?? "") + line);
     }
 
     static Color KindColor(int kind)
     {
         if (kind == 1)
-            return Color.Rgb(1.0f, 0.92f, 0.25f);
+            return Color.Rgb(1.0f, 0.88f, 0.2f);
         if (kind == 2)
-            return Color.Rgb(1.0f, 0.42f, 0.42f);
+            return Color.Rgb(0.35f, 0.6f, 1.0f);
+        if (kind == 3)
+            return Color.Rgb(1.0f, 0.3f, 0.3f);
         return Color.Rgb(0.55f, 1.0f, 0.5f);
     }
 
@@ -329,12 +347,16 @@ public static class Game
         b.Rect(0, GroundY, LW, 10, Color.Hex(0x7ea84c));
         b.Rect(0, 0, 8, GroundY, Color.Hex(0x9fb39a));
         b.Rect(LW - 8, 0, 8, GroundY, Color.Hex(0x9fb39a));
-        for (int k = 1; k < prm.Levels; k++)
+        if (sim != null)
         {
-            float y = Sy(prm.BootMax * k / prm.Levels);
-            b.Rect(0, y, 18, 3, Color.Hex(0xb9c7b4));
+            for (int k = 1; k < prm.Levels; k++)
+            {
+                float y = Sy(sim.LevelStart(k));
+                b.Rect(0, y, 18, 3, Color.Hex(0xb9c7b4));
+            }
         }
         b.Flush();
+        DrawSpikes(b);
 
         if (sim != null)
             DrawWorld(sim, b);
@@ -352,6 +374,19 @@ public static class Game
         }
 
         Gfx.EndPass();
+    }
+
+    // 天井のトゲ。先が Ceiling の高さに並ぶ。
+    static void DrawSpikes(SpriteBatch b)
+    {
+        float tip = Sy(prm.Ceiling);
+        float half = 20.0f;
+        var ink = Color.Hex(0x3b4a38);
+        b.Begin();
+        b.Rect(0, tip - half - 26.0f, LW, 26.0f, ink);
+        for (float x = 18.0f; x < LW; x += 36.0f)
+            b.Sprite(whiteTex!, new Rect(0, 0, 4, 4), x, tip - half, half * 1.414f, half * 1.414f, 0.785398f, ink);
+        b.Flush();
     }
 
     static void DrawWorld(Sim s, SpriteBatch b)
@@ -386,11 +421,31 @@ public static class Game
                 b.Disc(Sx(sn.X), Sy(prm.SnailH) - 40.0f, 10.0f, Color.Hex(0xffffff));
             float dirW = sn.Dir > 0 ? -w : w;
             float cy = GroundY - h * 0.5f + 4.0f - bob;
-            b.Sprite(snailTex!, new Rect(0, 0, 72, 72), Sx(sn.X), cy, dirW, h, 0.0f);
+            var kind = prm.Kinds[sn.Kind];
+            float sx = Sx(sn.X);
+            // 突進する色は、止まっている間に身構えて震える。
+            if (!sn.Moving && sn.Kind == 3)
+                sx = sx + (float)Math.Sin(t * 70.0f) * 3.0f * (1.0f - sn.Timer / kind.Stop);
+            b.Sprite(snailTex!, new Rect(0, 0, 72, 72), sx, cy, dirW, h, 0.0f);
             // 殻に色の円を重ねて、色の違いをはっきりさせる。
-            float shellX = Sx(sn.X) + dirW * 0.14f;
+            float shellX = sx + dirW * 0.14f;
             b.Disc(shellX, cy + h * 0.05f, w * 0.27f, Color.Hex(0x2b3a28));
             b.Disc(shellX, cy + h * 0.05f, w * 0.23f, c);
+            // 止まっている間は、残り時間を点の数で見せる。
+            if (!sn.Moving && Sim.Stops(kind))
+            {
+                int pips = 6;
+                int left = (int)Math.Ceiling(sn.Timer / kind.Stop * pips);
+                for (int k = 0; k < pips; k++)
+                {
+                    float px = sx + (k - (pips - 1) * 0.5f) * 13.0f;
+                    float py = GroundY - 92.0f;
+                    if (k < left)
+                        b.Disc(px, py, 6.0f, Color.Hex(0x2b3a28));
+                    else
+                        b.Disc(px, py, 3.0f, Color.Hex(0x2b3a28, 0.35f));
+                }
+            }
         }
         b.Flush();
 
@@ -403,7 +458,7 @@ public static class Game
             b.Rect(Sx(s.FX) - bw, top, bw * 2.0f, GroundY - top, Color.Hex(0x8a2f2a));
             for (int k = 1; k < prm.Levels; k++)
             {
-                float lv = prm.BootMax * k / prm.Levels;
+                float lv = s.LevelStart(k);
                 if (lv > s.Boot)
                     break;
                 b.Rect(Sx(s.FX) - bw - 4.0f, Sy(lv) - 3.0f, bw * 2.0f + 8.0f, 6.0f, Color.Hex(0xf2d16b));
@@ -423,8 +478,17 @@ public static class Game
                 if ((i / 2) % 4 != 0 && i + 2 < path.Count)
                     continue;
                 bool last = i + 2 >= path.Count;
-                float r = last ? 12.0f : 4.0f;
-                b.Disc(Sx(path[i]), Sy(path[i + 1] + prm.FrogR), r, Color.Rgb(1.0f, 1.0f, 1.0f, last ? 0.8f : 0.55f));
+                float px = Sx(path[i]);
+                float py = Sy(path[i + 1] + prm.FrogR);
+                if (last)
+                {
+                    b.Disc(px, GroundY - 4.0f, 16.0f, Color.Hex(0x2b3a28, 0.85f));
+                    b.Disc(px, GroundY - 4.0f, 9.0f, Color.Hex(0xffe14d));
+                }
+                else
+                {
+                    b.Disc(px, py, 6.0f, Color.Hex(0x2b3a28, 0.8f));
+                }
             }
             b.Flush();
         }

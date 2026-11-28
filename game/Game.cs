@@ -150,6 +150,8 @@ public static class Game
 
     // 遊んでいる間、地上で押さずにいる秒。押さない人にだけ「押せば跳べる」と合図する。
     static float idleTime;
+    // その回で 1 回でも跳んだら、もう合図を出さない。
+    static bool hopped;
 
     static void UpdateIdle(float dt)
     {
@@ -164,7 +166,7 @@ public static class Game
 
     static void DrawIdleHint(Sim s, Mat4 vp)
     {
-        if (screen != Screen.Play || idleTime < 2.0f)
+        if (screen != Screen.Play || hopped || idleTime < 2.0f)
             return;
         var at = Hud.Project(vp, W(s, s.FX, s.FY + 0.5f));
         if (at == null)
@@ -356,6 +358,7 @@ public static class Game
         Stage.Snapshot(sim);
         Stage.KillerId = -2;
         idleTime = 0.0f;
+        hopped = false;
     }
 
     static Vec3 W(Sim s, float x, float y) => new Vec3(Stage.Wx(s.P, x), y, 0.0f);
@@ -371,6 +374,7 @@ public static class Game
         if (e.Kind == SimEventKind.Launch)
         {
             stompChain = 0;
+            hopped = true;
             Stage.Kick(0.78f, 1.32f);
             // ブーツは革と金の破片になって砕ける
             float h = Math.Max(0.4f, e.X);
@@ -439,7 +443,6 @@ public static class Game
             if (high)
             {
                 Stage.Kick(0.75f, 1.45f);
-                Sound.Play("pop", 0.55f, 1.6f, Pan(s, e.X));
                 Fx.AddRing(W(s, e.X, 0.6f), 0.15f, 0.9f, Color.Rgb(1.0f, 1.0f, 1.0f, 0.7f), 0.25f, false);
             }
             Fx.Shake(0.08f + 0.05f * k);
@@ -454,7 +457,10 @@ public static class Game
             Hud.AddPopup($"STOMP x{s.Crossed.Count}", W(s, e.X, 1.0f), 0.8f, Color.Hex(Models.Ink), 0.7f + 0.08f * k);
             if (k >= 2)
                 Hud.Praise(k, W(s, s.FX, s.FY + 0.5f));
-            Sound.Play("squish", 0.8f, 1.0f, Pan(s, e.X));
+            // 押して高く跳ねた時は、踏み潰す音を少し高くし、ばねの音を重ねて聞き分けられるようにする
+            Sound.Play("squish", 0.8f, high ? 1.18f : 1.0f, Pan(s, e.X));
+            if (high)
+                Sound.Play("boing", 0.6f, 1.0f, Pan(s, e.X));
             Sound.Play("bell", 0.4f, Sound.Note(1 + 2 * k), Pan(s, e.X));
             if (k >= 2)
                 Sound.Play("pluck", 0.4f, Sound.Note(2 * k + 2), Pan(s, e.X));
@@ -635,10 +641,10 @@ public static class Game
         Gfx.EndPass();
     }
 
-    // かたつむりが現れる予告: 出てくる端に、殻の色の丸と内向きの矢印。同じ端に重なったら上へ積む。
+    // かたつむりが現れる予告: 出てくる画面の端から、殻の色の柔らかい光がにじむ。現れる時が近いほど強く大きくなる。
+    // 細い白い矢印を内向きに添える。同じ端に重なったら上へ積む。
     static void DrawWarnings(Sim s, Mat4 vp)
     {
-        var ink = Color.Hex(Models.Ink);
         int left = 0;
         int right = 0;
         foreach (var w in s.Pending)
@@ -648,27 +654,22 @@ public static class Game
             if (at == null)
                 continue;
             float k = 1.0f - MathUtil.Saturate(w.Timer / s.P.WarnSec);
-            float pulse = 1.0f + 0.12f * (float)Math.Sin(Stage.Time * 16.0f);
-            float r = 34.0f * pulse;
-            float cx = w.Edge < 0 ? 64.0f : Hud.LW - 64.0f;
-            float cy = at.Value.Y - n * 84.0f;
+            float pulse = 0.85f + 0.15f * (float)Math.Sin(Stage.Time * 12.0f);
+            float ex = w.Edge < 0 ? 0.0f : Hud.LW;
+            float cy = at.Value.Y - n * 90.0f;
             var c = Color.Hex(Models.ShellColors[w.Kind]);
-            Hud.Disc(cx, cy, r + 6.0f, ink);
-            Hud.Disc(cx, cy, r, c);
-            // 残り時間の輪: 現れる時が近いほど、外側の輪が閉じていく
-            int dots = 12;
-            for (int i = 0; i < dots; i++)
+            for (int i = 0; i < 4; i++)
             {
-                if ((float)i / dots >= k)
-                    break;
-                float a = -1.5708f + 6.2832f * i / dots;
-                Hud.Disc(cx + (float)Math.Cos(a) * (r + 16.0f), cy + (float)Math.Sin(a) * (r + 16.0f), 5.0f, ink);
+                float r = (55.0f + 32.0f * i) * (0.75f + 0.35f * k);
+                float a = (0.12f + 0.3f * k) * (1.0f - i * 0.22f) * pulse;
+                Hud.Disc(ex, cy, r, Color.Rgb(c.R, c.G, c.B, a));
             }
-            // 内向きの矢印 (くの字)
+            Hud.Layer();
             float dir = w.Edge < 0 ? 1.0f : -1.0f;
-            float ax = cx + dir * 6.0f;
-            Hud.Ray(ax, cy, dir > 0 ? 2.356f : -0.785f, 0.0f, 20.0f, 7.0f, ink);
-            Hud.Ray(ax, cy, dir > 0 ? -2.356f : 0.785f, 0.0f, 20.0f, 7.0f, ink);
+            float ax = ex + dir * (22.0f + 10.0f * k);
+            var arrow = Color.Rgb(1.0f, 1.0f, 1.0f, 0.55f + 0.4f * k);
+            Hud.Ray(ax, cy, dir > 0 ? 2.356f : -0.785f, 0.0f, 16.0f, 4.0f, arrow);
+            Hud.Ray(ax, cy, dir > 0 ? -2.356f : 0.785f, 0.0f, 16.0f, 4.0f, arrow);
         }
     }
 

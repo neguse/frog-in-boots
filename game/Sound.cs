@@ -97,6 +97,14 @@ public static class Sound
             float lfo = 0.8f + 0.2f * Sin(Tau * 0.25f * t);
             return s * lfo * 0.055f;
         });
+        // 押して高く跳ねた時のばねの音: 上がっていく音に、細かく揺れるうなりを付ける
+        Define("boing", 0.4f, 44100, (t, u) =>
+        {
+            float wob = 0.12f * Exp(-t * 7.0f) * Sin(Tau * 17.0f * t);
+            float ph = Tau * (260.0f * t + 380.0f * t * t) * (1.0f + wob);
+            float env = (1.0f - Exp(-t * 500.0f)) * Exp(-t * 7.5f);
+            return (Sin(ph) * 0.8f + Sin(ph * 2.0f) * 0.15f) * env * 0.5f;
+        });
         // 続けて踏んだ時の短いファンファーレ (F の和音を明るい倍音で重ねる)
         Define("stab", 0.5f, 44100, (t, u) =>
         {

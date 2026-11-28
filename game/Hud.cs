@@ -21,6 +21,61 @@ public static class Hud
     static List<Popup> popups = new List<Popup>();
     public static float ScorePunch;
 
+    // 続けて踏んだ時の褒め言葉
+    static int praiseK;
+    static float praiseAge = 99.0f;
+    static Vec3 praiseAt = new Vec3(0, 0, 0);
+    static List<string> praiseWords = new List<string> { "", "", "NICE!", "GREAT!", "AWESOME!", "INSANE!!", "LEGENDARY!!", "FROGTASTIC!!!" };
+    static List<Color> praiseColors = new List<Color>
+    {
+        Color.Hex(0xFFC83D), Color.Hex(0xFFC83D), Color.Hex(0xFFC83D), Color.Hex(0xFF8A1F), Color.Hex(0xE94FB0), Color.Hex(0x4F7CFF), Color.Hex(0xE8233A), Color.Hex(0x47C266),
+    };
+
+    public static void Praise(int k, Vec3 at)
+    {
+        praiseK = k;
+        praiseAge = 0.0f;
+        praiseAt = at;
+    }
+
+    public static void DrawPraise(Mat4 vp)
+    {
+        if (praiseK < 2 || praiseAge > 1.1f)
+            return;
+        Layer();
+        int k = Math.Min(praiseK, praiseWords.Count - 1);
+        string word = praiseWords[k];
+        float t = praiseAge;
+        // 横に潰れて縦に伸びた形から、弾んで元に戻る
+        float pop = Stage.EaseOutBack(MathUtil.Saturate(t / 0.22f));
+        float sx = 0.6f + 0.4f * pop + 0.25f * Math.Max(0.0f, 1.0f - t / 0.15f);
+        float sy = 1.6f - 0.6f * pop;
+        float a = t < 0.8f ? 1.0f : 1.0f - (t - 0.8f) / 0.3f;
+        float size = 120.0f + 14.0f * Math.Min(k, 7);
+        float cy = 470.0f - 30.0f * t;
+        // 3 回目からは、カエルから放射状の金の線が走る
+        if (praiseK >= 3 && t < 0.4f)
+        {
+            var hp = Project(vp, praiseAt);
+            if (hp != null)
+            {
+                int rays = 10 + 2 * Math.Min(praiseK, 8);
+                for (int i = 0; i < rays; i++)
+                {
+                    float ang = 6.2832f * i / rays + praiseK * 0.37f;
+                    float r0 = 50.0f + 900.0f * t;
+                    float r1 = r0 + 160.0f;
+                    Ray(hp.Value.X, hp.Value.Y, ang, r0, r1, 8.0f * (1.0f - t / 0.4f) + 2.0f, Color.Rgb(1.0f, 0.8f, 0.25f, 0.85f * (1.0f - t / 0.4f)));
+                }
+            }
+            Layer();
+        }
+        var c = praiseColors[k];
+        Logo.Pop(batch!, word, LW * 0.5f, cy, size, sx, sy, Color.Rgb(c.R, c.G, c.B, a), Color.Rgb(0.07f, 0.07f, 0.09f, a));
+        Layer();
+        Logo.Pop(batch!, $"{praiseK} STOMPS", LW * 0.5f, cy + 64.0f, 52.0f, 1.0f, 1.0f, Color.Rgb(1.0f, 1.0f, 1.0f, a), Color.Rgb(0.07f, 0.07f, 0.09f, a));
+    }
+
     public static bool Load()
     {
         batch ??= new SpriteBatch("tth/hud", LW, LH);
@@ -45,6 +100,8 @@ public static class Hud
 
     public static void Clear()
     {
+        praiseAge = 99.0f;
+        praiseK = 0;
         popups.Clear();
         ScorePunch = 0.0f;
     }
@@ -65,6 +122,7 @@ public static class Hud
                 popups[i] = p with { Age = p.Age + dt, At = new Vec3(p.At.X, p.At.Y + dt * 0.9f, p.At.Z) };
         }
         ScorePunch = Math.Max(0.0f, ScorePunch - dt * 3.0f);
+        praiseAge = praiseAge + dt;
     }
 
     public static Vec3? Project(Mat4 vp, Vec3 w)

@@ -97,6 +97,14 @@ public static class Sound
             float lfo = 0.8f + 0.2f * Sin(Tau * 0.25f * t);
             return s * lfo * 0.055f;
         });
+        // 続けて踏んだ時の短いファンファーレ (F の和音を明るい倍音で重ねる)
+        Define("stab", 0.5f, 44100, (t, u) =>
+        {
+            float env = (1.0f - Exp(-t * 300.0f)) * Exp(-t * 6.0f);
+            float s = Saw(349.23f * t) + Saw(440.0f * t) * 0.8f + Saw(523.25f * t) * 0.8f + Saw(698.46f * t) * 0.6f;
+            float bright = 0.5f + 0.5f * Exp(-t * 10.0f);
+            return s * env * 0.07f * (0.6f + 0.4f * bright);
+        });
         // 伸びるブーツの唸り (1 秒で継ぎ目なくつながる)。高さは Voice の Pitch で上げる。
         Define("hum", 1.0f, 22050, (t, u) =>
         {
@@ -185,6 +193,15 @@ public static class Sound
         }
         float rms = (float)Math.Sqrt(sum / Math.Max(1, d.Data.Count));
         Console.WriteLine($"sound {d.Key} peak={peak} rms={rms} samples={d.Data.Count}");
+    }
+
+    // 倍音を 6 本までに抑えたのこぎり波。ph は周期の数。
+    static float Saw(float ph)
+    {
+        float s = 0.0f;
+        for (int n = 1; n <= 6; n++)
+            s = s + Sin(Tau * n * ph) / n;
+        return s;
     }
 
     static float Ping(float t, float start, float f, float decay)

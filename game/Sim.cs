@@ -55,8 +55,9 @@ public sealed class SimParams
     public float Vy0 = 8.6f;
     // 地面に着いてから、ブーツを伸ばせるようになるまでの秒 (着地硬直)。踏んで跳ね上がった時はかからない。
     public float LandLag = 0.25f;
-    // 殻を踏んだ時に跳ね上がる上向きの速さ。
+    // 殻を踏んだ時に跳ね上がる上向きの速さ。押していれば StompVyHeld で高く跳ねる (跳ね返り中に着地点を選べる)。
     public float StompVy = 8.0f;
+    public float StompVyHeld = 11.0f;
     // 踏む判定は見た目に合わせて、死ぬ判定より広くする。殻の中心から横にこの距離まで、殻の上の線からこの高さまでの足で踏める。
     public float StompReachX = 0.75f;
     public float StompReachY = 0.2f;
@@ -105,6 +106,8 @@ public sealed class Sim
     public float FY;
     // 前の tick の足の高さ (踏んだかを、足が殻の上の線を通り過ぎたかで決める)。
     public float PrevFY;
+    // この tick に押しているか (踏んだ時の跳ね上がりの高さを決める)。
+    public bool Held;
     public float VX;
     public float VY;
     public int Facing = 1;
@@ -148,6 +151,7 @@ public sealed class Sim
         c.FX = FX;
         c.FY = FY;
         c.PrevFY = PrevFY;
+        c.Held = Held;
         c.VX = VX;
         c.VY = VY;
         c.Facing = Facing;
@@ -205,6 +209,7 @@ public sealed class Sim
         Time = Time + Dt;
 
         PrevFY = FY;
+        Held = held;
         StepFrog(held);
         if (State == FrogState.Dead)
             return;
@@ -473,7 +478,7 @@ public sealed class Sim
         Snails.RemoveAt(i);
         Stomps = Stomps + 1;
         FY = Math.Max(FY, P.SnailH);
-        VY = P.StompVy;
+        VY = Held ? P.StompVyHeld : P.StompVy;
         Events.Add(new SimEvent(SimEventKind.Stomp, s.Id, s.Kind, s.X));
     }
 

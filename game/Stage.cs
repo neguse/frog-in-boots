@@ -43,6 +43,10 @@ public static class Stage
     static float blinkIn = 2.0f;
     public static float Time;
     public static Vec3 Shake = new Vec3(0, 0, 0);
+    // 続けて踏んだ時に、カメラが一瞬寄る量 (画角を縮める割合)。すぐ 0 に戻る。
+    public static float ZoomPunch;
+    // カメラが寄る先 (世界の座標)。寄った分だけ、狙いをここへずらす。
+    public static Vec3 ZoomFocus = new Vec3(0, 0, 0);
 
     // 規則の tick の間を補間して描く (60 Hz より速い画面で動きを滑らかにする)。
     // Snapshot は tick を進める直前に呼び、Alpha は前の tick から今の tick までの割合。
@@ -145,6 +149,7 @@ public static class Stage
             blinkIn = 2.0f + (float)Math.Abs(Math.Sin(Time * 7.3f)) * 2.5f;
         }
         blink = Math.Max(0.0f, blink - dt);
+        ZoomPunch = Math.Max(0.0f, ZoomPunch - dt * 0.6f);
         BootPop = BootPop + dt;
     }
 
@@ -216,7 +221,11 @@ public static class Stage
         var titleTarget = new Vec3(focusX + 0.3f, 2.5f, 0.0f);
         var eye = gameEye.Lerp(titleEye, titleK);
         var target = gameTarget.Lerp(titleTarget, titleK);
-        return new Camera { Eye = eye + Shake, Target = target + Shake, Fov = 30.0f, Near = 1.0f, Far = 120.0f };
+        var pull = (ZoomFocus - target) * Math.Min(1.0f, ZoomPunch * 2.5f);
+        pull = new Vec3(pull.X, pull.Y, 0.0f);
+        eye = eye + pull;
+        target = target + pull;
+        return new Camera { Eye = eye + Shake, Target = target + Shake, Fov = 30.0f * (1.0f - ZoomPunch), Near = 1.0f, Far = 120.0f };
     }
 
     public static void DrawStatic(R3d r, Sim? s)

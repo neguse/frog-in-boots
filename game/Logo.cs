@@ -73,6 +73,26 @@ public static class Logo
         return yBoots;
     }
 
+    // 縁取りした大きな 1 行。横を sx 倍、縦を sy 倍にして弾ませる (褒め言葉)。baseline はベースライン、px は文字の em の大きさ。
+    public static void Pop(SpriteBatch b, string text, float cx, float baseline, float px, float sx, float sy, Color fill, Color edge)
+    {
+        var t = type!;
+        float scx = px / Px * sx;
+        float scy = px / Px * sy;
+        float w = t.Width(text, scx);
+        float x = cx - w * 0.5f;
+        // 縦の伸びは、文字の中心を軸にする
+        float y = baseline + Px * Cap * (scy - px / Px) * 0.5f;
+        float o = Math.Max(3.0f, px * 0.045f);
+        for (int i = 0; i < 8; i++)
+        {
+            float ang = 0.785398f * i;
+            t.DrawStretch(b, text, x + (float)Math.Cos(ang) * o, y + (float)Math.Sin(ang) * o, scx, scy, edge);
+        }
+        t.DrawStretch(b, text, x + o * 0.6f, y + o * 1.6f, scx, scy, edge);
+        t.DrawStretch(b, text, x, y, scx, scy, fill);
+    }
+
     // 副題などの小さな 1 行 (ロゴと同じ書体)。cy はベースライン、px は文字の em の大きさ。
     public static void Line(SpriteBatch b, string text, float cx, float baseline, float px, Color c)
     {

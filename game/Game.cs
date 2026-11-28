@@ -10,7 +10,7 @@ public enum Screen { Title = 0, Play = 1, Dying = 2, Over = 3 }
 public static class Game
 {
     // 規則を変えたら上げる。記録はこの版の規則でだけ再生できる。
-    const int RulesVersion = 4;
+    const int RulesVersion = 5;
     const float ShockSec = 0.45f;
 
     static FixedStep? step;
@@ -36,6 +36,13 @@ public static class Game
     // 後処理の脈 (色ずれと閃光)。出来事で立ち上がり、すぐ消える。
     static float chromaPulse;
     static float flashPulse;
+    // 1 回のジャンプの中で続けて踏んだ数と、続けて踏んだ後の一瞬のスローの残り秒
+    static int stompChain;
+    static float slowmo;
+    static List<Color> Confetti = new List<Color>
+    {
+        Color.Rgb(1.6f, 1.25f, 0.4f), Color.Hex(0x4F7CFF), Color.Hex(0xFF8A1F), Color.Hex(0xE94FB0), Color.Hex(0x47C266), Color.Rgb(1.4f, 1.4f, 1.4f),
+    };
 
     // 環境変数で自動で遊ぶ: TTH_BOT=<ボットの名前> か TTH_REPLAY=<seed>;<押した/離した tick の列>。
     static string? botName;
@@ -101,7 +108,14 @@ public static class Game
         Stage.Build();
         sim ??= new Sim(1, prm);
         step ??= new FixedStep();
-        step.Frame(dt, tickDt => Tick());
+        // 続けて踏んだ直後は、一瞬だけ時間をゆっくり進める
+        float timeScale = 1.0f;
+        if (slowmo > 0.0f)
+        {
+            slowmo = slowmo - dt;
+            timeScale = 0.45f;
+        }
+        step.Frame(dt * timeScale, tickDt => Tick());
 
         Sound.Update(dt);
         PlayLoops();
@@ -262,6 +276,8 @@ public static class Game
         // 開始の tap は押しっぱなしとして持ち越さない。
         lastHeld = false;
         toggles.Clear();
+        stompChain = 0;
+        slowmo = 0.0f;
         Sound.ClearLater();
         for (int i = 0; i < 4; i++)
             Sound.Later(i * 0.06f, "bell", 0.35f, Sound.Note(i * 2));
@@ -283,6 +299,7 @@ public static class Game
         var p = s.P;
         if (e.Kind == SimEventKind.Launch)
         {
+            stompChain = 0;
             Stage.Kick(0.78f, 1.32f);
             // ブーツは革と金の破片になって砕ける
             float h = Math.Max(0.4f, e.X);
@@ -304,6 +321,7 @@ public static class Game
         }
         else if (e.Kind == SimEventKind.Land)
         {
+            stompChain = 0;
             Stage.Kick(1.32f, 0.68f);
             Fx.AddRing(W(s, s.FX, 0.02f), 0.2f, 0.9f, Color.Rgb(0.55f, 0.5f, 0.45f, 0.5f), 0.35f, true);
             Sound.Play("thud", 0.6f, 1.0f, Pan(s, s.FX));
@@ -329,17 +347,51 @@ public static class Game
         }
         else if (e.Kind == SimEventKind.Stomp)
         {
+            // 1 回のジャンプの中で続けて踏んだ数 k が増えるほど、演出を盛る (点は変えない)
+            stompChain = stompChain + 1;
+            int k = stompChain;
             var c = Color.Hex(Models.ShellColors[e.B]);
-            Fx.Burst(W(s, e.X, 0.35f), Color.Rgb(c.R * 1.2f, c.G * 1.2f, c.B * 1.2f), 16, 6.5f, 0.2f, 0.6f);
+            var at = W(s, e.X, 0.35f);
+            Fx.Burst(at, Color.Rgb(c.R * 1.2f, c.G * 1.2f, c.B * 1.2f), 14 + 2 * k, 6.5f + 0.8f * k, 0.2f, 0.6f);
             Fx.Burst(W(s, e.X, 0.2f), Color.Hex(Models.Ink), 6, 4.0f, 0.14f, 0.3f);
-            Fx.AddRing(W(s, e.X, 0.03f), 0.3f, 1.4f, Color.Rgb(1.0f, 1.0f, 1.0f, 0.8f), 0.35f, true);
-            Stage.Kick(1.35f, 0.65f);
-            Fx.Shake(0.1f);
-            chromaPulse = Math.Max(chromaPulse, 0.012f);
-            Hud.AddPopup($"STOMP x{s.Crossed.Count}", W(s, e.X, 1.0f), 0.8f, Color.Hex(Models.Ink), 0.7f);
-            freeze = 0.05f;
+            if (k >= 2)
+            {
+                for (int i = 0; i < Confetti.Count; i++)
+                    Fx.Burst(W(s, e.X, 0.6f), Confetti[i], 2 + k, 7.0f + 1.2f * k, 0.16f + 0.02f * k, 1.2f);
+            }
+            Fx.AddRing(W(s, e.X, 0.03f), 0.3f, 1.4f + 0.45f * k, Color.Rgb(1.0f, 1.0f, 1.0f, 0.8f), 0.35f + 0.05f * k, true);
+            if (k >= 2)
+                Fx.AddRing(W(s, e.X, 0.6f), 0.2f, 1.0f + 0.5f * k, Gold(2.5f), 0.4f, false);
+            Stage.Kick(1.35f + 0.05f * k, 0.65f - 0.03f * k);
+            // 押して高く跳ねた時は、大きく伸びて高い音で跳ねる
+            bool high = s.VY > s.P.StompVy + 0.5f;
+            if (high)
+            {
+                Stage.Kick(0.75f, 1.45f);
+                Sound.Play("pop", 0.55f, 1.6f, Pan(s, e.X));
+                Fx.AddRing(W(s, e.X, 0.6f), 0.15f, 0.9f, Color.Rgb(1.0f, 1.0f, 1.0f, 0.7f), 0.25f, false);
+            }
+            Fx.Shake(0.08f + 0.05f * k);
+            chromaPulse = Math.Max(chromaPulse, Math.Min(0.025f, 0.01f + 0.005f * k));
+            if (k >= 3)
+                flashPulse = Math.Max(flashPulse, 0.1f + 0.04f * k);
+            Stage.ZoomPunch = Math.Max(Stage.ZoomPunch, k >= 3 ? 0.05f * Math.Min(k, 6) : 0.0f);
+            Stage.ZoomFocus = W(s, s.FX, s.FY + 0.5f);
+            freeze = Math.Min(0.13f, 0.045f + 0.017f * k);
+            if (k >= 4)
+                slowmo = 0.3f + 0.05f * Math.Min(k, 8);
+            Hud.AddPopup($"STOMP x{s.Crossed.Count}", W(s, e.X, 1.0f), 0.8f, Color.Hex(Models.Ink), 0.7f + 0.08f * k);
+            if (k >= 2)
+                Hud.Praise(k, W(s, s.FX, s.FY + 0.5f));
             Sound.Play("squish", 0.8f, 1.0f, Pan(s, e.X));
-            Sound.Play("bell", 0.35f, Sound.Note(s.Crossed.Count + 3), Pan(s, e.X));
+            Sound.Play("bell", 0.4f, Sound.Note(1 + 2 * k), Pan(s, e.X));
+            if (k >= 2)
+                Sound.Play("pluck", 0.4f, Sound.Note(2 * k + 2), Pan(s, e.X));
+            if (k >= 3)
+            {
+                Sound.Play("stab", 0.45f, Sound.Note(k - 1) * 0.5f);
+                Sound.Later(0.08f, "bell", 0.3f, Sound.Note(2 * k + 4));
+            }
         }
         else if (e.Kind == SimEventKind.Level)
         {
@@ -572,6 +624,7 @@ public static class Game
         if (screen == Screen.Play)
             DrawWarnings(s, vp);
         Hud.DrawPopups(vp);
+        Hud.DrawPraise(vp);
 
         if (screen == Screen.Dying && shock > 0.0f)
         {

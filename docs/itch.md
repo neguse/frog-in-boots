@@ -11,8 +11,8 @@
 | Mobile friendly | 印を付ける。Orientation は Portrait |
 | Fullscreen button | 印を付ける |
 | SharedArrayBuffer support | 付けない (lub の Web の player はスレッドも SharedArrayBuffer も使わない) |
-| Cover image | `docs/itch/cover.png` (630 x 500) |
-| Screenshots | `docs/itch/title.jpg`、`docs/itch/play-*.jpg` (720 x 1280) |
+| Cover image | `docs/itch/cover.png` (1260 x 1000。630 x 500 の 2 倍で、高精細の画面でもぼやけない) |
+| Screenshots | 先頭に `docs/itch/combo.gif` (踏みの連続の動く画像、300 x 533)、続けて `docs/itch/title.jpg`、`docs/itch/play-*.jpg` (720 x 1280) |
 | Genre | Action |
 | Tags | one-button, arcade, frog, 3D, mobile, webgpu |
 

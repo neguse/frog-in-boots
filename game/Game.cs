@@ -55,6 +55,7 @@ public static class Game
     static List<int>? replayToggles;
     static int replayAt;
     static bool replayHeld;
+    static int skipTo;
     // 開発用: TTH_FPS=1 か、確認用の版 (data/qa.txt を入れて出した Web 版) で、左上に FPS を出す。
     const string QaPath = "data/qa.txt";
     static bool showFps;
@@ -63,6 +64,9 @@ public static class Game
     public static void OnInit()
     {
         botName = Environment.GetEnvironmentVariable("TTH_BOT");
+        var skip = Environment.GetEnvironmentVariable("TTH_SKIP");
+        if (skip != null && skip != "")
+            skipTo = int.Parse(skip);
         showFps = Environment.GetEnvironmentVariable("TTH_FPS") != null;
         var replay = Environment.GetEnvironmentVariable("TTH_REPLAY");
         if (replay != null && replay != "")
@@ -131,7 +135,16 @@ public static class Game
             slowmo = slowmo - dt;
             timeScale = 0.45f;
         }
-        step.Frame(dt * timeScale, tickDt => Tick());
+        // 開発用: TTH_SKIP=<tick> で、自動で遊ぶ回をその tick まで一気に進める (見せ場を録画する時)。
+        if (skipTo > 0 && Auto() && sim!.Tick < skipTo)
+        {
+            for (int i = 0; i < 200 && (screen == Screen.Title || sim.Tick < skipTo); i++)
+                Tick();
+            Fx.Clear();
+            Hud.Clear();
+        }
+        else
+            step.Frame(dt * timeScale, tickDt => Tick());
 
         Sound.Update(dt);
         PlayLoops();

@@ -28,7 +28,6 @@ public static class Stage
     public static Mesh3d? RingMesh;
     public static Mesh3d? Ball;
     static Mesh3d? cyl;
-    static Mesh3d? chevron;
     static List<Mesh3d> snails = new List<Mesh3d>();
     static Dictionary<int, SnailVis> vis = new Dictionary<int, SnailVis>();
     static List<float> path = new List<float>();
@@ -101,8 +100,6 @@ public static class Stage
         Ball.Rebuild(Shapes3d.Sphere(10, 16));
         cyl = new Mesh3d("tth/cyl");
         cyl.Rebuild(Shapes3d.Cylinder(20));
-        chevron = new Mesh3d("tth/chevron");
-        chevron.Rebuild(Meshes.Chevron());
         built = true;
     }
 
@@ -302,23 +299,6 @@ public static class Stage
                         new Draw3dOpts { Tint = Color.Hex(Models.Ink), Blend = Blends.Alpha });
                 }
             }
-        }
-    }
-
-    public static void DrawWarnings(R3d r, Sim s)
-    {
-        var p = s.P;
-        var count = new Dictionary<int, int>();
-        foreach (var w in s.Pending)
-        {
-            int n = count.ContainsKey(w.Edge) ? count[w.Edge] : 0;
-            count[w.Edge] = n + 1;
-            float pulse = 0.8f + 0.25f * (float)Math.Sin(Time * 14.0f);
-            float x = w.Edge < 0 ? -Half(p) + 0.55f : Half(p) - 0.55f;
-            var c = Color.Hex(Models.ShellColors[w.Kind]);
-            var model = Mat4.Translate(new Vec3(x, 0.0f, -0.9f - 0.55f * n)) * Mat4.RotateY(w.Edge < 0 ? 0.0f : (float)Math.PI)
-                * Mat4.Scale(new Vec3(0.55f * pulse, 1.0f, 0.55f * pulse));
-            r.Draw(chevron, model, new Draw3dOpts { Tint = Color.Rgb(c.R * 1.6f, c.G * 1.6f, c.B * 1.6f), Blend = Blends.Alpha });
         }
     }
 

@@ -112,8 +112,10 @@ public static class Game
     // 背景の和音と、伸びるブーツの唸り。
     static void PlayLoops()
     {
-        float padVol = screen == Screen.Title ? 0.5f : screen == Screen.Play ? 0.35f : 0.18f;
-        Sound.Loop("pad", "pad", padVol);
+        Audio.MasterVolume(0.7f);
+        // 背景の和音は、死んでからもう一度始めるまで止める。
+        if (screen == Screen.Title || screen == Screen.Play)
+            Sound.Loop("pad", "pad", screen == Screen.Title ? 0.45f : 0.28f);
         var s = sim;
         if (screen == Screen.Play && s != null && s.State == FrogState.Growing)
         {
@@ -382,7 +384,6 @@ public static class Game
         bool dying = screen == Screen.Dying || screen == Screen.Over;
         if (screen != Screen.Title)
         {
-            Stage.DrawWarnings(r, s);
             Stage.DrawSnails(r, s, freeze > 0.0f ? 0.0f : dt, freeze > 0.0f);
             if (screen == Screen.Play)
                 Stage.DrawPath(r, s);
@@ -396,6 +397,43 @@ public static class Game
     }
 
     static float EaseInOut(float t) => t * t * (3.0f - 2.0f * t);
+
+    // かたつむりが現れる予告: 出てくる端に、殻の色の丸と内向きの矢印。同じ端に重なったら上へ積む。
+    static void DrawWarnings(Sim s, Mat4 vp)
+    {
+        var ink = Color.Hex(Models.Ink);
+        int left = 0;
+        int right = 0;
+        foreach (var w in s.Pending)
+        {
+            int n = w.Edge < 0 ? left++ : right++;
+            var at = Hud.Project(vp, W(s, w.Edge < 0 ? 0.0f : s.P.Width, 0.45f));
+            if (at == null)
+                continue;
+            float k = 1.0f - MathUtil.Saturate(w.Timer / s.P.WarnSec);
+            float pulse = 1.0f + 0.12f * (float)Math.Sin(Stage.Time * 16.0f);
+            float r = 34.0f * pulse;
+            float cx = w.Edge < 0 ? 64.0f : Hud.LW - 64.0f;
+            float cy = at.Value.Y - n * 84.0f;
+            var c = Color.Hex(Models.ShellColors[w.Kind]);
+            Hud.Disc(cx, cy, r + 6.0f, ink);
+            Hud.Disc(cx, cy, r, c);
+            // 残り時間の輪: 現れる時が近いほど、外側の輪が閉じていく
+            int dots = 12;
+            for (int i = 0; i < dots; i++)
+            {
+                if ((float)i / dots >= k)
+                    break;
+                float a = -1.5708f + 6.2832f * i / dots;
+                Hud.Disc(cx + (float)Math.Cos(a) * (r + 16.0f), cy + (float)Math.Sin(a) * (r + 16.0f), 5.0f, ink);
+            }
+            // 内向きの矢印 (くの字)
+            float dir = w.Edge < 0 ? 1.0f : -1.0f;
+            float ax = cx + dir * 6.0f;
+            Hud.Ray(ax, cy, dir > 0 ? 2.356f : -0.785f, 0.0f, 20.0f, 7.0f, ink);
+            Hud.Ray(ax, cy, dir > 0 ? -2.356f : 0.785f, 0.0f, 20.0f, 7.0f, ink);
+        }
+    }
 
     static void DrawHud(Sim s, Mat4 vp)
     {
@@ -435,6 +473,8 @@ public static class Game
             if (sp != null)
                 Hud.DrawText($"L{s.LevelOf(s.Boot)}", sp.Value.X, sp.Value.Y, 54.0f, gold, true);
         }
+        if (screen == Screen.Play)
+            DrawWarnings(s, vp);
         Hud.DrawPopups(vp);
 
         if (screen == Screen.Dying && shock > 0.0f)

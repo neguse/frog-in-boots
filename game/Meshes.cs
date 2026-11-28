@@ -1,4 +1,4 @@
-// 手続きで組むメッシュ: 床から奥の壁へ曲面でつながるホリゾント、天井のトゲ、破片、予告の矢印。
+// 手続きで組むメッシュ: 床から奥の壁へ曲面でつながるホリゾント、天井のトゲ、破片。
 // 色は頂点色に焼き、Renderer3d の Tint は白のまま描くか、白い頂点色に Tint を掛けて使う。
 
 using System;
@@ -187,23 +187,6 @@ public static class Meshes
         b.Quad(a0, a1, c1, c0, w, 0.1f, 0.4f);
         b.Quad(c0, c1, b1, b0, w, 0.1f, 0.4f);
         b.Quad(b0, b1, a1, a0, w, 0.1f, 0.4f);
-        return b.Build();
-    }
-
-    // 床に置く、+X を指す矢印 (くの字)。白い頂点色に Tint を掛けて使う。
-    public static MeshData Chevron()
-    {
-        var b = new MeshBuilder();
-        var w = new Vec3(1.0f, 1.0f, 1.0f);
-        float y = 0.02f;
-        var tip = new Vec3(0.5f, y, 0.0f);
-        var l0 = new Vec3(-0.2f, y, -0.5f);
-        var l1 = new Vec3(0.1f, y, -0.5f);
-        var r0 = new Vec3(-0.2f, y, 0.5f);
-        var r1 = new Vec3(0.1f, y, 0.5f);
-        var inner = new Vec3(0.2f, y, 0.0f);
-        b.Quad(l0, inner, tip, l1, w, 0.0f, 0.6f);
-        b.Quad(inner, r0, r1, tip, w, 0.0f, 0.6f);
         return b.Build();
     }
 }

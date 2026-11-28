@@ -110,6 +110,11 @@ public static class Hud
         batch!.Rect(x, y, w, h, c);
     }
 
+    public static void Disc(float cx, float cy, float r, Color c)
+    {
+        batch!.Disc(cx, cy, r, c);
+    }
+
     // 中心 (cx, cy) から角度 a の向きに、r0 から r1 まで伸びる太さ w の線。
     public static void Ray(float cx, float cy, float a, float r0, float r1, float w, Color c)
     {

@@ -55,14 +55,16 @@ public static class Models
     {
         int shellRgb = ShellColors[kind];
         bool thorny = kind == 4;
+        // 体は殻の色を暗くした色。黒は踏めない色だけに使う。
+        int bodyRgb = thorny ? Ink : Shade(shellRgb, 2, 5);
         var foot = Sdf.Capsule(new Vec3(-0.44f, 0.1f, 0.0f), new Vec3(0.26f, 0.11f, 0.0f), 0.12f)
-            .Paint(Ink, 0.0f, 0.45f)
+            .Paint(bodyRgb, 0.0f, 0.45f)
             .Bone("tail", new Vec3(-0.05f, 0.1f, 0.0f));
         var neck = Sdf.Capsule(new Vec3(0.24f, 0.12f, 0.0f), new Vec3(0.42f, 0.3f, 0.0f), 0.11f)
-            .Paint(Ink, 0.0f, 0.45f);
+            .Paint(bodyRgb, 0.0f, 0.45f);
         var stalks = Sdf.Capsule(new Vec3(0.42f, 0.3f, -0.06f), new Vec3(0.5f, 0.6f, -0.12f), 0.035f)
             .Union(Sdf.Capsule(new Vec3(0.42f, 0.3f, 0.06f), new Vec3(0.5f, 0.6f, 0.12f), 0.035f))
-            .Paint(Ink, 0.0f, 0.45f);
+            .Paint(bodyRgb, 0.0f, 0.45f);
         var eyes = Sdf.Sphere(0.065f).Move(0.5f, 0.62f, -0.12f).Union(Sdf.Sphere(0.065f).Move(0.5f, 0.62f, 0.12f))
             .Paint(EyeWhite, 0.0f, 0.3f);
         var pupils = Sdf.Sphere(0.035f).Move(0.56f, 0.63f, -0.14f).Union(Sdf.Sphere(0.035f).Move(0.56f, 0.63f, 0.14f))
@@ -91,6 +93,15 @@ public static class Models
         }
         shell = shell.Bone("shell", new Vec3(-0.1f, 0.18f, 0.0f));
         return foot.Smin(head, 0.05f).Smin(shell, 0.03f);
+    }
+
+    // 色の各成分に num / den を掛ける。
+    static int Shade(int rgb, int num, int den)
+    {
+        int r = ((rgb >> 16) & 0xFF) * num / den;
+        int g = ((rgb >> 8) & 0xFF) * num / den;
+        int b = (rgb & 0xFF) * num / den;
+        return (r << 16) | (g << 8) | b;
     }
 
     static int Darken(int rgb)

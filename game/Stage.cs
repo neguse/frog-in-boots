@@ -43,6 +43,29 @@ public static class Stage
     public static float Time;
     public static Vec3 Shake = new Vec3(0, 0, 0);
 
+    // 規則の tick の間を補間して描く (60 Hz より速い画面で動きを滑らかにする)。
+    // Snapshot は tick を進める直前に呼び、Alpha は前の tick から今の tick までの割合。
+    public static float Alpha = 1.0f;
+    static float prevFX;
+    static float prevFY;
+    static Dictionary<int, float> prevX = new Dictionary<int, float>();
+
+    public static void Snapshot(Sim s)
+    {
+        prevFX = s.FX;
+        prevFY = s.FY;
+        prevX.Clear();
+        foreach (var sn in s.Snails)
+            prevX[sn.Id] = sn.X;
+    }
+
+    static float Lerp(float a, float b) => a + (b - a) * Alpha;
+
+    // 見た目だけ、進む向きで奥行きの列を分ける (右へ進むものは奥、左へ進むものは手前)。すれ違う 2 匹が重なって 1 匹に見えないように。
+    public static float Lane(Snail sn) => sn.Dir > 0 ? 0.28f : -0.28f;
+
+    static float SnailX(Snail sn) => prevX.TryGetValue(sn.Id, out var px) ? Lerp(px, sn.X) : sn.X;
+
     public static float Half(SimParams p) => p.Width * 0.5f;
     public static float Wx(SimParams p, float x) => x - p.Width * 0.5f;
 
@@ -235,14 +258,15 @@ public static class Stage
                     windup = MathUtil.Saturate(1.0f - sn.Timer / kind.Stop);
                 v.Glow = windup;
             }
-            float wx = Wx(p, sn.X);
+            float wx = Wx(p, SnailX(sn));
             if (sn.Kind == 3 && !sn.Moving)
                 wx = wx + (float)Math.Sin(Time * 80.0f) * 0.03f * v.Glow;
             float wave = sn.Moving ? (float)Math.Sin(v.Phase) : 0.0f;
             float sx = 1.0f + 0.06f * wave - 0.04f * v.Stop;
             float sy = 1.0f - 0.05f * wave - 0.08f * v.Stop;
             float pop = 0.6f + 0.4f * EaseOutBack(v.Born);
-            var model = Mat4.Translate(new Vec3(wx, 0.0f, 0.0f)) * Mat4.RotateY(sn.Dir > 0 ? 0.0f : (float)Math.PI)
+            float lz = Lane(sn);
+            var model = Mat4.Translate(new Vec3(wx, 0.0f, lz)) * Mat4.RotateY(sn.Dir > 0 ? 0.0f : (float)Math.PI)
                 * Mat4.Scale(new Vec3(sx * pop, sy * pop, pop));
             var mesh = snails[sn.Kind];
             float stop = v.Stop;
@@ -263,7 +287,7 @@ public static class Stage
 
             // 越えた印
             if (s.State == FrogState.Air && s.Crossed.Contains(sn.Id))
-                r.Draw(Ball, Mat4.Translate(new Vec3(wx, 1.15f, 0.0f)) * Mat4.Scale(Vec3.Splat(0.09f)),
+                r.Draw(Ball, Mat4.Translate(new Vec3(wx, 1.15f, lz)) * Mat4.Scale(Vec3.Splat(0.09f)),
                     new Draw3dOpts { Tint = Color.Rgb(4.0f, 3.0f, 0.8f), Blend = Blends.Alpha });
             // 止まっている残り時間の点
             if (!sn.Moving && Sim.Stops(kind))
@@ -274,7 +298,7 @@ public static class Stage
                 {
                     float px = wx + (i - (pips - 1) * 0.5f) * 0.14f;
                     float rad = i < left ? 0.05f : 0.025f;
-                    r.Draw(Ball, Mat4.Translate(new Vec3(px, 1.0f, 0.0f)) * Mat4.Scale(Vec3.Splat(rad)),
+                    r.Draw(Ball, Mat4.Translate(new Vec3(px, 1.0f, lz)) * Mat4.Scale(Vec3.Splat(rad)),
                         new Draw3dOpts { Tint = Color.Hex(Models.Ink), Blend = Blends.Alpha });
                 }
             }
@@ -302,8 +326,8 @@ public static class Stage
     public static void DrawFrog(R3d r, Sim s, bool fall, Vec3 fallPos, float fallRot, float gray)
     {
         var p = s.P;
-        float x = Wx(p, s.FX);
-        float y = s.FY;
+        float x = Wx(p, Lerp(prevFX, s.FX));
+        float y = Lerp(prevFY, s.FY);
         float z = 0.0f;
         float rz = 0.0f;
         float ry = s.Facing > 0 ? 0.0f : (float)Math.PI;
@@ -338,12 +362,11 @@ public static class Stage
         r.Draw(FrogMesh, model, new Draw3dOpts { Bones = bones, Tint = tint });
 
         if (!fall && s.State == FrogState.Growing)
-            DrawBoots(r, s, x, ry);
+            DrawBoots(r, s, x, y, ry);
     }
 
-    static void DrawBoots(R3d r, Sim s, float x, float ry)
+    static void DrawBoots(R3d r, Sim s, float x, float boot, float ry)
     {
-        float boot = s.Boot;
         int level = s.LevelOf(boot);
         for (int side = -1; side <= 1; side += 2)
         {

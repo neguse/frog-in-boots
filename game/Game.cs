@@ -33,6 +33,9 @@ public static class Game
     static Vec3 fallVel = new Vec3(0, 0, 0);
     static float fallRot;
     static Vec3 hitAt = new Vec3(0, 0, 0);
+    // 後処理の脈 (色ずれと閃光)。出来事で立ち上がり、すぐ消える。
+    static float chromaPulse;
+    static float flashPulse;
 
     // 環境変数で自動で遊ぶ: TTH_BOT=<ボットの名前> か TTH_REPLAY=<seed>;<押した/離した tick の列>。
     static string? botName;
@@ -93,6 +96,8 @@ public static class Game
         step ??= new FixedStep();
         step.Frame(dt, tickDt => Tick());
 
+        Sound.Update(dt);
+        PlayLoops();
         float vdt = freeze > 0.0f ? 0.0f : dt;
         Stage.Update(vdt);
         Fx.Update(vdt);
@@ -102,6 +107,19 @@ public static class Game
         if (screen == Screen.Dying)
             UpdateDying(dt);
         Draw(dt);
+    }
+
+    // 背景の和音と、伸びるブーツの唸り。
+    static void PlayLoops()
+    {
+        float padVol = screen == Screen.Title ? 0.5f : screen == Screen.Play ? 0.35f : 0.18f;
+        Sound.Loop("pad", "pad", padVol);
+        var s = sim;
+        if (screen == Screen.Play && s != null && s.State == FrogState.Growing)
+        {
+            float k = MathUtil.Saturate(s.Boot / s.SafeBoot);
+            Sound.Loop("hum", "hum", 0.22f + 0.25f * k, 0.8f + 1.4f * k);
+        }
     }
 
     static bool Held()
@@ -162,6 +180,7 @@ public static class Game
             toggles.Add(s.Tick + 1);
             lastHeld = held;
         }
+        Stage.Snapshot(s);
         s.Step(held);
         foreach (var e in s.Events)
             OnSimEvent(s, e);
@@ -187,12 +206,19 @@ public static class Game
         // 開始の tap は押しっぱなしとして持ち越さない。
         lastHeld = false;
         toggles.Clear();
+        Sound.ClearLater();
+        for (int i = 0; i < 4; i++)
+            Sound.Later(i * 0.06f, "bell", 0.35f, Sound.Note(i * 2));
         Fx.Clear();
         Hud.Clear();
         Stage.ResetRun();
+        Stage.Snapshot(sim);
     }
 
     static Vec3 W(Sim s, float x, float y) => new Vec3(Stage.Wx(s.P, x), y, 0.0f);
+
+    // 画面の左右の位置で音を振る。
+    static float Pan(Sim s, float x) => MathUtil.Clamp((x / s.P.Width - 0.5f) * 1.2f, -0.8f, 0.8f);
 
     static Color Gold(float k) => Color.Rgb(1.0f * k, 0.78f * k, 0.24f * k);
 
@@ -210,11 +236,14 @@ public static class Game
                     Fx.Burst(new Vec3(Stage.Wx(p, s.FX), y, side * 0.19f), Gold(1.3f), 2, 3.5f, 0.16f, 0.2f);
             }
             Fx.Burst(W(s, s.FX, 0.1f), Gold(1.3f), 4, 3.0f, 0.18f, 0.5f);
+            Sound.Play("shatter", 0.35f + 0.08f * e.A, 0.9f + 0.05f * e.A, Pan(s, s.FX));
+            Sound.Play("pop", 0.5f, 0.8f + 0.12f * e.A, Pan(s, s.FX));
         }
         else if (e.Kind == SimEventKind.Land)
         {
             Stage.Kick(1.32f, 0.68f);
             Fx.AddRing(W(s, s.FX, 0.02f), 0.2f, 0.9f, Color.Rgb(0.55f, 0.5f, 0.45f, 0.5f), 0.35f, true);
+            Sound.Play("thud", 0.6f, 1.0f, Pan(s, s.FX));
             if (e.A > 0)
             {
                 int pts = (int)e.X;
@@ -222,11 +251,18 @@ public static class Game
                 Fx.Burst(W(s, s.FX, 0.6f), Gold(1.6f), 4 + e.A * 4, 5.0f + e.A, 0.2f, 0.9f);
                 Fx.Shake(0.04f + 0.03f * e.A);
                 Hud.ScorePunch = 1.0f;
+                if (e.A >= 3)
+                    flashPulse = Math.Max(flashPulse, 0.06f * e.A);
+                // 越えた数だけ和音を駆け上がる。段階が高いほど高い所から始める。
+                int notes = Math.Min(6, e.A + 1);
+                for (int i = 0; i < notes; i++)
+                    Sound.Later(i * 0.055f, "pluck", 0.5f, Sound.Note(e.B - 1 + i * 2));
             }
         }
         else if (e.Kind == SimEventKind.Cross)
         {
             Fx.AddRing(W(s, e.X, 1.15f), 0.05f, 0.45f, Gold(2.0f), 0.3f, false);
+            Sound.Play("bell", 0.4f, Sound.Note(e.B + 1), Pan(s, e.X));
         }
         else if (e.Kind == SimEventKind.Stomp)
         {
@@ -236,18 +272,27 @@ public static class Game
             Fx.AddRing(W(s, e.X, 0.03f), 0.3f, 1.4f, Color.Rgb(1.0f, 1.0f, 1.0f, 0.8f), 0.35f, true);
             Stage.Kick(1.35f, 0.65f);
             Fx.Shake(0.1f);
+            chromaPulse = Math.Max(chromaPulse, 0.012f);
             Hud.AddPopup($"STOMP x{s.Crossed.Count}", W(s, e.X, 1.0f), 0.8f, Color.Hex(Models.Ink), 0.7f);
             freeze = 0.05f;
+            Sound.Play("squish", 0.8f, 1.0f, Pan(s, e.X));
+            Sound.Play("bell", 0.35f, Sound.Note(s.Crossed.Count + 3), Pan(s, e.X));
         }
         else if (e.Kind == SimEventKind.Level)
         {
             if (e.A > 1)
                 Stage.Kick(1.12f, 0.9f);
+            Sound.Play("pluck", e.A >= p.Levels ? 0.6f : 0.45f, Sound.Note(e.A * 2 - 2), Pan(s, s.FX));
         }
         else if (e.Kind == SimEventKind.Bounce)
         {
             float x = e.A < 0 ? 0.0f : p.Width;
             Fx.AddRing(W(s, x, s.FY + 0.4f), 0.1f, 0.6f, Color.Rgb(0.2f, 0.2f, 0.25f, 0.6f), 0.25f, false);
+            Sound.Play("pop", 0.3f, 0.6f, e.A < 0 ? -0.7f : 0.7f);
+        }
+        else if (e.Kind == SimEventKind.Warn)
+        {
+            Sound.Play("blip", 0.4f, 1.0f, e.A < 0 ? -0.8f : 0.8f);
         }
         else if (e.Kind == SimEventKind.Death)
         {
@@ -277,6 +322,9 @@ public static class Game
                 hitAt = W(s, (s.FX + sn.X) * 0.5f, e.A == (int)DeathCause.Boots ? Math.Min(s.FY, p.SnailH * 0.5f) : (s.FY + p.FrogR + p.SnailH * 0.5f) * 0.5f);
         }
         Fx.Shake(0.25f);
+        Sound.ClearLater();
+        Sound.Play("impact", 0.9f, 1.0f, Pan(s, s.FX));
+        Sound.Later(ShockSec, "fall", 0.6f, 1.0f);
         if (s.Score > best)
             best = s.Score;
         SaveRun(s);
@@ -296,6 +344,9 @@ public static class Game
         {
             screen = Screen.Over;
             screenTime = 0.0f;
+            Sound.Later(0.0f, "pluck", 0.45f, Sound.Note(4) * 0.5f);
+            Sound.Later(0.12f, "pluck", 0.45f, Sound.Note(2) * 0.5f);
+            Sound.Later(0.24f, "pluck", 0.5f, Sound.Note(0) * 0.5f);
         }
     }
 
@@ -317,6 +368,14 @@ public static class Game
         var r = Stage.R!;
         float dusk = screen == Screen.Title ? 0.0f : MathUtil.Saturate(s.Time / 150.0f);
         Stage.Configure(r, dusk);
+        Stage.Alpha = screen == Screen.Play && freeze <= 0.0f ? step!.Alpha() : 1.0f;
+        chromaPulse = Math.Max(0.0f, chromaPulse - dt * 0.08f);
+        flashPulse = Math.Max(0.0f, flashPulse - dt * 1.5f);
+        float shockK = screen == Screen.Dying && shock > 0.0f ? shock / ShockSec : 0.0f;
+        bool dead = screen == Screen.Dying || screen == Screen.Over;
+        r.Chroma = chromaPulse + 0.03f * shockK;
+        r.Flash = Math.Min(0.8f, flashPulse + 0.7f * shockK * shockK);
+        r.Desaturate = dead ? (shock > 0.0f ? 0.9f : 0.55f) : 0.0f;
         Stage.Shake = Fx.ShakeOffset();
         r.Begin(Stage.MakeCamera(EaseInOut(titleK)));
         Stage.DrawStatic(r, screen == Screen.Play ? s : null);
@@ -382,7 +441,6 @@ public static class Game
         {
             Hud.Layer();
             float k = 1.0f - shock / ShockSec;
-            Hud.Rect(0, 0, Hud.LW, Hud.LH, Color.Rgb(1.0f, 1.0f, 1.0f, (1.0f - k) * 0.75f));
             var hp = Hud.Project(vp, hitAt);
             if (hp != null)
             {

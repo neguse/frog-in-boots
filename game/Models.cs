@@ -13,6 +13,9 @@ public static class Models
     public const int EyeWhite = 0xF7F5F0;
     public const int Ink = 0x111216;
     public const int Gold = 0xFFC83D;
+    public const int Leather = 0x8B5A2B;
+    public const int LeatherDark = 0x4A2E17;
+    public const int LeatherLight = 0xB07A45;
 
     // 殻の色 (Sim の色の並びと同じ)。
     public static List<int> ShellColors = new List<int> { 0x4F7CFF, 0xFF8A1F, 0xE94FB0, 0xE8233A, 0x111216 };
@@ -112,11 +115,14 @@ public static class Models
         return (r << 16) | (g << 8) | b;
     }
 
-    // ブーツの靴。足首の上端が y = 0.2 で、そこから柱が伸びる。
+    // カエルに大きすぎる革の長靴の足元。足首の上端が y = 0.34 で、そこから筒が伸びる。
     public static SdfNode Boot()
     {
-        var sole = Sdf.RoundBox(0.19f, 0.06f, 0.1f, 0.05f).Move(0.05f, 0.06f, 0.0f);
-        var ankle = Sdf.RoundedCylinder(0.09f, 0.1f, 0.03f).Move(-0.03f, 0.14f, 0.0f);
-        return sole.Smin(ankle, 0.06f).Paint(Gold, 0.25f, 0.35f);
+        var sole = Sdf.RoundBox(0.27f, 0.035f, 0.14f, 0.03f).Move(0.06f, 0.035f, 0.0f).Paint(LeatherDark, 0.0f, 0.7f);
+        var toe = Sdf.Ellipsoid(0.2f, 0.13f, 0.135f).Move(0.13f, 0.12f, 0.0f);
+        var ankle = Sdf.RoundedCylinder(0.15f, 0.15f, 0.04f).Move(-0.04f, 0.2f, 0.0f);
+        var upper = toe.Smin(ankle, 0.08f).Paint(Leather, 0.0f, 0.6f);
+        var buckle = Sdf.RoundBox(0.035f, 0.035f, 0.02f, 0.01f).Move(0.16f, 0.2f, -0.13f).Paint(Gold, 0.6f, 0.3f);
+        return sole.Smin(upper, 0.03f).Union(buckle);
     }
 }

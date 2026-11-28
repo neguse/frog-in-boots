@@ -141,6 +141,7 @@ public static class Stage
             blinkIn = 2.0f + (float)Math.Abs(Math.Sin(Time * 7.3f)) * 2.5f;
         }
         blink = Math.Max(0.0f, blink - dt);
+        BootPop = BootPop + dt;
     }
 
     public static void Configure(R3d r, float dusk)
@@ -345,32 +346,49 @@ public static class Stage
             DrawBoots(r, s, x, y, ry);
     }
 
+    // 押し始めてからの秒 (ブーツが弾んで現れる)。
+    public static float BootPop = 1.0f;
+
+    // 大きすぎる革の長靴。筒は段階ごとに少し細くなる入れ子で、段階の境目に金のベルトが巻かれる。
+    // 上端には折り返しがあり、カエルの後ろ足が収まる。
     static void DrawBoots(R3d r, Sim s, float x, float boot, float ry)
     {
         int level = s.LevelOf(boot);
+        float pop = EaseOutBack(MathUtil.Saturate(BootPop / 0.14f));
+        float face = ry == 0.0f ? 1.0f : -1.0f;
+        var leather = Color.Hex(Models.Leather);
         for (int side = -1; side <= 1; side += 2)
         {
-            float z = side * 0.19f;
-            float bx = x - 0.06f * (ry == 0.0f ? 1.0f : -1.0f);
-            r.Draw(BootMesh, Mat4.Translate(new Vec3(bx, 0.0f, z)) * Mat4.RotateY(ry));
-            // 柱は段階ごとに細くなる入れ子
-            float y0 = 0.2f;
+            // 奥の靴は少し後ろに置き、横から見ても 2 本に見えるようにする
+            float z = side * 0.22f;
+            float bx = x - (side < 0 ? 0.02f : 0.16f) * face;
+            float fs = 2.0f * pop;
+            r.Draw(BootMesh, Mat4.Translate(new Vec3(bx, 0.0f, z)) * Mat4.RotateY(ry) * Mat4.Scale(new Vec3(fs, fs, fs)));
+            float y0 = 0.6f;
+            float top = boot - 0.02f;
             for (int k = 0; k < s.P.Levels; k++)
             {
                 float lo = Math.Max(y0, k == 0 ? y0 : s.LevelStart(k));
                 float hi = k + 1 < s.P.Levels ? s.LevelStart(k + 1) : 99.0f;
-                float top = Math.Min(hi, boot + 0.08f);
-                if (top <= lo)
+                float t = Math.Min(hi, top);
+                if (t <= lo)
                     break;
-                float rad = 0.085f - 0.006f * k;
-                r.Draw(cyl, Mat4.Translate(new Vec3(bx, (lo + top) * 0.5f, z)) * Mat4.Scale(new Vec3(rad, top - lo, rad)),
-                    new Draw3dOpts { Tint = Color.Hex(Models.Gold) });
+                float rad = (0.22f - 0.012f * k) * pop;
+                r.Draw(cyl, Mat4.Translate(new Vec3(bx, (lo + t) * 0.5f, z)) * Mat4.Scale(new Vec3(rad, t - lo, rad)),
+                    new Draw3dOpts { Tint = leather });
                 if (k > 0)
                 {
-                    float glow = level == k + 1 ? 2.2f : 1.0f;
-                    r.Draw(cyl, Mat4.Translate(new Vec3(bx, lo, z)) * Mat4.Scale(new Vec3(rad + 0.025f, 0.06f, rad + 0.025f)),
-                        new Draw3dOpts { Tint = Color.Rgb(glow, glow, glow * 0.95f) });
+                    float glow = level == k + 1 ? 2.4f : 1.0f;
+                    r.Draw(cyl, Mat4.Translate(new Vec3(bx, lo, z)) * Mat4.Scale(new Vec3(rad + 0.022f, 0.075f, rad + 0.022f)),
+                        new Draw3dOpts { Tint = Color.Rgb(1.0f * glow, 0.78f * glow, 0.24f * glow) });
                 }
+            }
+            // 折り返し
+            if (top > y0)
+            {
+                float cr = 0.31f * pop;
+                r.Draw(cyl, Mat4.Translate(new Vec3(bx, top - 0.02f, z)) * Mat4.Scale(new Vec3(cr, 0.2f, cr)),
+                    new Draw3dOpts { Tint = Color.Hex(Models.LeatherLight) });
             }
         }
     }

@@ -230,14 +230,21 @@ public static class Game
         if (e.Kind == SimEventKind.Launch)
         {
             Stage.Kick(0.78f, 1.32f);
-            // ブーツは金の破片になって砕ける
-            float h = Math.Max(0.3f, e.X);
+            // ブーツは革と金の破片になって砕ける
+            float h = Math.Max(0.4f, e.X);
+            var leather = Color.Hex(Models.Leather);
             for (int side = -1; side <= 1; side += 2)
             {
-                for (float y = 0.2f; y < h; y += 0.45f)
-                    Fx.Burst(new Vec3(Stage.Wx(p, s.FX), y, side * 0.19f), Gold(1.3f), 2, 3.5f, 0.16f, 0.2f);
+                for (float y = 0.2f; y < h; y += 0.4f)
+                    Fx.Burst(new Vec3(Stage.Wx(p, s.FX), y, side * 0.2f), leather, 2, 3.5f, 0.2f, 0.2f);
+                for (int k = 1; k < p.Levels; k++)
+                {
+                    float ly = s.LevelStart(k);
+                    if (ly < h)
+                        Fx.Burst(new Vec3(Stage.Wx(p, s.FX), ly, side * 0.2f), Gold(1.6f), 2, 4.0f, 0.14f, 0.3f);
+                }
             }
-            Fx.Burst(W(s, s.FX, 0.1f), Gold(1.3f), 4, 3.0f, 0.18f, 0.5f);
+            Fx.Burst(W(s, s.FX, 0.15f), leather, 5, 3.0f, 0.24f, 0.5f);
             Sound.Play("shatter", 0.35f + 0.08f * e.A, 0.9f + 0.05f * e.A, Pan(s, s.FX));
             Sound.Play("pop", 0.5f, 0.8f + 0.12f * e.A, Pan(s, s.FX));
         }
@@ -284,6 +291,8 @@ public static class Game
         {
             if (e.A > 1)
                 Stage.Kick(1.12f, 0.9f);
+            else
+                Stage.BootPop = 0.0f;
             Sound.Play("pluck", e.A >= p.Levels ? 0.6f : 0.45f, Sound.Note(e.A * 2 - 2), Pan(s, s.FX));
         }
         else if (e.Kind == SimEventKind.Bounce)

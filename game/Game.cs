@@ -9,6 +9,9 @@ public readonly record struct Popup(string Text, float X, float Y, float Age, fl
 
 public enum Screen { Title = 0, Play = 1, Dying = 2, Over = 3 }
 
+// 踏まれて潰れたかたつむりの残像。
+public readonly record struct Ghost(float X, int Kind, int Dir, float Age);
+
 public static class Game
 {
     const int LW = 720;
@@ -38,6 +41,7 @@ public static class Game
     static bool lastHeld;
     static List<int> toggles = new List<int>();
     static List<Popup> popups = new List<Popup>();
+    static List<Ghost> ghosts = new List<Ghost>();
     static List<float> path = new List<float>();
     static List<int> warnWalls = new List<int>();
     static List<int> warnKinds = new List<int>();
@@ -121,6 +125,14 @@ public static class Game
             return;
         step ??= new FixedStep();
         step.Frame(dt, tickDt => Tick());
+        for (int i = ghosts.Count - 1; i >= 0; i--)
+        {
+            var g = ghosts[i];
+            if (g.Age + dt > 0.45f)
+                ghosts.RemoveAt(i);
+            else
+                ghosts[i] = g with { Age = g.Age + dt };
+        }
         for (int i = popups.Count - 1; i >= 0; i--)
         {
             var p = popups[i];
@@ -212,6 +224,7 @@ public static class Game
         lastHeld = false;
         toggles.Clear();
         popups.Clear();
+        ghosts.Clear();
         warnWalls.Clear();
         warnKinds.Clear();
         foreach (var e in sim.Events)
@@ -223,7 +236,12 @@ public static class Game
 
     static void OnSimEvent(Sim s, SimEvent e)
     {
-        if (e.Kind == SimEventKind.Cross)
+        if (e.Kind == SimEventKind.Stomp)
+        {
+            ghosts.Add(new Ghost(e.X, e.B, s.VX > 0.0f ? -1 : 1, 0.0f));
+            AddPopup($"STOMP x{s.Crossed.Count}", Sx(e.X), Sy(prm.SnailH) - 40.0f, 0.8f, Color.Hex(0xffe14d), 0.6f);
+        }
+        else if (e.Kind == SimEventKind.Cross)
         {
             AddPopup("+1", Sx(e.X), Sy(prm.SnailH) - 30.0f, 0.7f, Color.Hex(0xffffff), 0.6f);
         }
@@ -330,6 +348,8 @@ public static class Game
             return Color.Rgb(0.35f, 0.6f, 1.0f);
         if (kind == 3)
             return Color.Rgb(1.0f, 0.3f, 0.3f);
+        if (kind == 4)
+            return Color.Rgb(0.72f, 0.4f, 1.0f);
         return Color.Rgb(0.55f, 1.0f, 0.5f);
     }
 
@@ -389,48 +409,80 @@ public static class Game
         b.Flush();
     }
 
+    // かたつむりを描く中心と大きさ。止まっていると潰れ、突進する色は身構えて震える。
+    static void SnailPose(Sim s, Snail sn, out float sx, out float cy, out float w, out float h)
+    {
+        var kind = prm.Kinds[sn.Kind];
+        float t = s.Time;
+        w = 80.0f;
+        h = 80.0f;
+        float bob = 0.0f;
+        if (sn.Moving)
+            bob = (float)Math.Abs(Math.Sin(t * 10.0f + sn.Id)) * 4.0f;
+        else
+        {
+            w = 86.0f;
+            h = 68.0f;
+        }
+        cy = GroundY - h * 0.5f + 4.0f - bob;
+        sx = Sx(sn.X);
+        if (!sn.Moving && sn.Kind == 3)
+            sx = sx + (float)Math.Sin(t * 70.0f) * 3.0f * (1.0f - sn.Timer / kind.Stop);
+    }
+
     static void DrawWorld(Sim s, SpriteBatch b)
     {
         float t = s.Time;
 
-        // 予告と、かたつむり
+        // かたつむりの絵と、踏まれた残像
         b.Begin();
-        for (int i = 0; i < warnWalls.Count; i++)
+        foreach (var sn in s.Snails)
         {
-            float blink = (float)Math.Sin(t * 18.0f) > 0.0f ? 1.0f : 0.35f;
-            var c = KindColor(warnKinds[i]);
-            float x = warnWalls[i] < 0 ? 26.0f : LW - 26.0f;
-            b.Disc(x, GroundY - 30.0f, 22.0f, Color.Rgb(c.R, c.G, c.B, blink));
+            SnailPose(s, sn, out float sx, out float cy, out float w, out float h);
+            b.Sprite(snailTex!, new Rect(0, 0, 72, 72), sx, cy, sn.Dir > 0 ? -w : w, h, 0.0f);
+        }
+        foreach (var g in ghosts)
+        {
+            float k = g.Age / 0.45f;
+            float gw = 90.0f + 30.0f * k;
+            float gh = 26.0f * (1.0f - k) + 4.0f;
+            float a = 1.0f - k;
+            b.Sprite(snailTex!, new Rect(0, 0, 72, 72), Sx(g.X), GroundY - gh * 0.5f, g.Dir > 0 ? -gw : gw, gh, 0.0f, Color.Rgb(1.0f, 1.0f, 1.0f, a));
+            var c = KindColor(g.Kind);
+            b.Disc(Sx(g.X), GroundY - gh * 0.5f, 18.0f + 40.0f * k, Color.Rgb(c.R, c.G, c.B, a * 0.6f));
+        }
+        b.Flush();
+
+        // 殻の色、トゲ、止まっている残り時間、予告。絵の上に重ねるので層を分ける。
+        b.Begin();
+        foreach (var sn in s.Snails)
+        {
+            var kind = prm.Kinds[sn.Kind];
+            if (!kind.Thorny)
+                continue;
+            SnailPose(s, sn, out float sx, out float cy, out float w, out float h);
+            float shellX = sx + (sn.Dir > 0 ? -w : w) * 0.14f;
+            for (int k = 0; k < 5; k++)
+            {
+                float a = 3.14159f * (0.1f + 0.2f * k);
+                float r = w * 0.3f;
+                float tx = shellX - (float)Math.Cos(a) * r;
+                float ty = cy + h * 0.05f - (float)Math.Sin(a) * r;
+                b.Sprite(whiteTex!, new Rect(0, 0, 4, 4), tx, ty, 14.0f, 14.0f, 0.785398f + a, Color.Hex(0x2b3a28));
+            }
         }
         foreach (var sn in s.Snails)
         {
-            var c = KindColor(sn.Kind);
-            float w = 80.0f;
-            float h = 80.0f;
-            float bob = 0.0f;
-            if (sn.Moving)
-                bob = (float)Math.Abs(Math.Sin(t * 10.0f + sn.Id)) * 4.0f;
-            else
-            {
-                w = 86.0f;
-                h = 68.0f;
-                c = Color.Rgb(c.R * 0.75f, c.G * 0.75f, c.B * 0.75f);
-            }
-            bool crossed = s.State == FrogState.Air && s.Crossed.Contains(sn.Id);
-            if (crossed)
-                b.Disc(Sx(sn.X), Sy(prm.SnailH) - 40.0f, 10.0f, Color.Hex(0xffffff));
-            float dirW = sn.Dir > 0 ? -w : w;
-            float cy = GroundY - h * 0.5f + 4.0f - bob;
             var kind = prm.Kinds[sn.Kind];
-            float sx = Sx(sn.X);
-            // 突進する色は、止まっている間に身構えて震える。
-            if (!sn.Moving && sn.Kind == 3)
-                sx = sx + (float)Math.Sin(t * 70.0f) * 3.0f * (1.0f - sn.Timer / kind.Stop);
-            b.Sprite(snailTex!, new Rect(0, 0, 72, 72), sx, cy, dirW, h, 0.0f);
-            // 殻に色の円を重ねて、色の違いをはっきりさせる。
-            float shellX = sx + dirW * 0.14f;
+            SnailPose(s, sn, out float sx, out float cy, out float w, out float h);
+            var c = KindColor(sn.Kind);
+            if (!sn.Moving)
+                c = Color.Rgb(c.R * 0.75f, c.G * 0.75f, c.B * 0.75f);
+            float shellX = sx + (sn.Dir > 0 ? -w : w) * 0.14f;
             b.Disc(shellX, cy + h * 0.05f, w * 0.27f, Color.Hex(0x2b3a28));
             b.Disc(shellX, cy + h * 0.05f, w * 0.23f, c);
+            if (s.State == FrogState.Air && s.Crossed.Contains(sn.Id))
+                b.Disc(Sx(sn.X), Sy(prm.SnailH) - 40.0f, 10.0f, Color.Hex(0xffffff));
             // 止まっている間は、残り時間を点の数で見せる。
             if (!sn.Moving && Sim.Stops(kind))
             {
@@ -446,6 +498,13 @@ public static class Game
                         b.Disc(px, py, 3.0f, Color.Hex(0x2b3a28, 0.35f));
                 }
             }
+        }
+        for (int i = 0; i < warnWalls.Count; i++)
+        {
+            float blink = (float)Math.Sin(t * 18.0f) > 0.0f ? 1.0f : 0.35f;
+            var c = KindColor(warnKinds[i]);
+            float x = warnWalls[i] < 0 ? 26.0f : LW - 26.0f;
+            b.Disc(x, GroundY - 30.0f, 22.0f, Color.Rgb(c.R, c.G, c.B, blink));
         }
         b.Flush();
 
@@ -576,8 +635,8 @@ public static class Game
             return;
         }
         var s = sim!;
-        DrawCentered(b, $"{s.Score}", LW * 0.5f, 130.0f, 1.3f, ink);
-        DrawCentered(b, $"BEST {Math.Max(best, s.Score)}", LW * 0.5f, 190.0f, 0.45f, ink);
+        DrawCentered(b, $"{s.Score}", LW * 0.5f, 110.0f, 1.2f, ink);
+        DrawCentered(b, $"BEST {Math.Max(best, s.Score)}", LW * 0.5f, 165.0f, 0.42f, ink);
         if (screen == Screen.Over)
         {
             DrawCentered(b, "GAME OVER", LW * 0.5f, 520.0f, 1.2f, ink);

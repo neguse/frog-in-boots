@@ -24,6 +24,7 @@ sealed class RunResult
     public int ScoringJumps;
     public int Crossed;
     public int MaxCombo;
+    public int Stomps;
     public int[] LevelHist = new int[8];
     public float FirstScoreAt = -1;
     public List<int> Toggles = new List<int>();
@@ -106,6 +107,7 @@ static class Program
             "Stop" => k with { Stop = v },
             "Unlock" => k with { Unlock = v },
             "Weight" => k with { Weight = v },
+            "Thorny" => k with { Thorny = v != 0 },
             _ => throw new ArgumentException(kv[0]),
         };
         prm.Kinds[i] = k;
@@ -156,10 +158,11 @@ static class Program
         r.Capped = !sim.Dead;
         r.Jumps = sim.Jumps;
         r.MaxCombo = sim.BestCombo;
+        r.Stomps = sim.Stomps;
     }
 
     static string Header() =>
-        "bot      | surv p25/med/p75 (s)  | score mean/med/p90     | pts/min | jumps/min | N/jump | levels(1..5)        | death: grnd/boot/air/spike | capped";
+        "bot      | surv p25/med/p75 (s)  | score mean/med/p90     | pts/min | jumps/min | N/jump | stomp/min | levels(1..5)        | death: grnd/boot/air/spike/thorn | capped";
 
     static string Row(string name, RunResult[] rs)
     {
@@ -178,8 +181,10 @@ static class Program
         int dBoots = rs.Count(r => !r.Capped && r.Cause == DeathCause.Boots);
         int dAir = rs.Count(r => !r.Capped && r.Cause == DeathCause.Body && r.DiedIn == FrogState.Air);
         int dSpikes = rs.Count(r => !r.Capped && r.Cause == DeathCause.Spikes);
+        int dThorns = rs.Count(r => !r.Capped && r.Cause == DeathCause.Thorns);
+        float spm = rs.Sum(r => r.Stomps) / Math.Max(totalMin, 1e-6f);
         int capped = rs.Count(r => r.Capped);
-        return $"{name,-8} | {Q(surv, .25f),5:F1} {Q(surv, .5f),5:F1} {Q(surv, .75f),5:F1}      | {score.Average(),6:F0} {Q(score, .5f),6:F0} {Q(score, .9f),6:F0} | {ppm,7:F0} | {jpm,9:F1} | {npj,6:F2} | {lvs} | {dGround,4} {dBoots,4} {dAir,4} {dSpikes,5}    | {capped}";
+        return $"{name,-8} | {Q(surv, .25f),5:F1} {Q(surv, .5f),5:F1} {Q(surv, .75f),5:F1}      | {score.Average(),6:F0} {Q(score, .5f),6:F0} {Q(score, .9f),6:F0} | {ppm,7:F0} | {jpm,9:F1} | {npj,6:F2} | {spm,9:F1} | {lvs} | {dGround,4} {dBoots,4} {dAir,4} {dSpikes,5} {dThorns,5}  | {capped}";
     }
 
     // 最後の 4 秒の様子を 0.1 秒ごとに出す。

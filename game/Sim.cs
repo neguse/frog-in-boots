@@ -7,16 +7,17 @@ using System.Collections.Generic;
 
 public enum FrogState { Ground = 0, Growing = 1, Air = 2, Dead = 3 }
 
-public enum DeathCause { None = 0, Body = 1, Boots = 2, Spikes = 3 }
+public enum DeathCause { None = 0, Body = 1, Boots = 2, Spikes = 3, Thorns = 4 }
 
-public enum SimEventKind { Launch = 1, Land = 2, Cross = 3, Death = 4, Warn = 5, Spawn = 6, Bounce = 7, Level = 8, Exit = 9, Halt = 10, Go = 11 }
+public enum SimEventKind { Launch = 1, Land = 2, Cross = 3, Death = 4, Warn = 5, Spawn = 6, Bounce = 7, Level = 8, Exit = 9, Halt = 10, Go = 11, Stomp = 12 }
 
 // A, B, X は種類ごとの値: Launch (段階, -, ブーツの長さ)、Land (越えた数, 段階, 得点)、Cross (かたつむりの id, 越えた数, x)、
-// Death (原因, かたつむりの id, x)、Warn / Spawn (端 -1 か 1, 色, -)、Level (段階, -, ブーツの長さ)、Exit / Halt / Go (かたつむりの id, -, x)。
+// Death (原因, かたつむりの id, x)、Warn / Spawn (端 -1 か 1, 色, -)、Level (段階, -, ブーツの長さ)、Exit / Halt / Go (かたつむりの id, -, x)、
+// Stomp (かたつむりの id, 色, x)。
 public readonly record struct SimEvent(SimEventKind Kind, int A, int B, float X);
 
-// Move か Stop が 0 の色は止まらない。
-public readonly record struct SnailKind(float Speed, float Move, float Stop, float Unlock, float Weight);
+// Move か Stop が 0 の色は止まらない。Thorny の色は踏めない。
+public readonly record struct SnailKind(float Speed, float Move, float Stop, float Unlock, float Weight, bool Thorny);
 
 public struct Snail
 {
@@ -52,6 +53,8 @@ public sealed class SimParams
     public float Vx0 = 3.0f;
     public float VxPerBoot = 0.3f;
     public float Vy0 = 8.6f;
+    // 殻を踏んだ時に跳ね上がる上向きの速さ。
+    public float StompVy = 8.0f;
     public int Levels = 5;
     public int PointsPerSnail = 10;
     public int PointsPerLevel = 10;
@@ -65,13 +68,15 @@ public sealed class SimParams
     public List<SnailKind> Kinds = new List<SnailKind>
     {
         // 緑: ゆっくり、止まらない
-        new SnailKind(0.6f, 0.0f, 0.0f, 0.0f, 1.0f),
+        new SnailKind(0.6f, 0.0f, 0.0f, 0.0f, 1.0f, false),
         // 黄: 速い、止まらない
-        new SnailKind(1.4f, 0.0f, 0.0f, 15.0f, 0.7f),
+        new SnailKind(1.4f, 0.0f, 0.0f, 15.0f, 0.7f, false),
         // 青: 進むと止まるを繰り返す
-        new SnailKind(1.0f, 1.4f, 1.4f, 30.0f, 0.7f),
+        new SnailKind(1.0f, 1.4f, 1.4f, 30.0f, 0.7f, false),
         // 赤: 止まって身構え、短く突進する
-        new SnailKind(3.0f, 0.5f, 1.2f, 50.0f, 0.5f),
+        new SnailKind(3.0f, 0.5f, 1.2f, 50.0f, 0.5f, false),
+        // 紫: 殻にトゲがあり踏めない。ゆっくり、止まらない
+        new SnailKind(0.7f, 0.0f, 0.0f, 40.0f, 0.6f, true),
     };
 }
 
@@ -85,6 +90,7 @@ public sealed class Sim
     public int Score;
     public int Jumps;
     public int BestCombo;
+    public int Stomps;
     public DeathCause Cause;
     public FrogState DiedIn;
     public int KillerId = -1;
@@ -126,6 +132,7 @@ public sealed class Sim
         c.Score = Score;
         c.Jumps = Jumps;
         c.BestCombo = BestCombo;
+        c.Stomps = Stomps;
         c.Cause = Cause;
         c.DiedIn = DiedIn;
         c.KillerId = KillerId;
@@ -401,9 +408,10 @@ public sealed class Sim
     void CheckHit()
     {
         float cy = FY + P.FrogR;
-        for (int i = 0; i < Snails.Count; i++)
+        for (int i = Snails.Count - 1; i >= 0; i--)
         {
             var s = Snails[i];
+            var k = P.Kinds[s.Kind];
             float x0 = s.X - P.SnailHalfW;
             float x1 = s.X + P.SnailHalfW;
             float nx = Math.Clamp(FX, x0, x1);
@@ -412,7 +420,14 @@ public sealed class Sim
             float dy = cy - ny;
             if (dx * dx + dy * dy < P.FrogR * P.FrogR)
             {
-                Die(DeathCause.Body, s.Id);
+                // 落ちてくる途中で、カエルの中心が殻の上にあれば踏んだことになる。
+                bool fromAbove = State == FrogState.Air && VY < 0.0f && cy >= P.SnailH - 0.1f;
+                if (fromAbove && !k.Thorny)
+                {
+                    Stomp(i);
+                    continue;
+                }
+                Die(fromAbove ? DeathCause.Thorns : DeathCause.Body, s.Id);
                 return;
             }
             if (State == FrogState.Growing && FX + P.BootHalfW > x0 && FX - P.BootHalfW < x1)
@@ -421,6 +436,19 @@ public sealed class Sim
                 return;
             }
         }
+    }
+
+    // 踏んだかたつむりを倒し、越えた数に入れて、カエルを跳ね上げる。数は地面に着くまで続く。
+    void Stomp(int i)
+    {
+        var s = Snails[i];
+        if (!Crossed.Contains(s.Id))
+            Crossed.Add(s.Id);
+        Snails.RemoveAt(i);
+        Stomps = Stomps + 1;
+        FY = Math.Max(FY, P.SnailH);
+        VY = P.StompVy;
+        Events.Add(new SimEvent(SimEventKind.Stomp, s.Id, s.Kind, s.X));
     }
 
     void Die(DeathCause cause, int id)

@@ -36,7 +36,6 @@ public static class Models
             .Smin(Sdf.Ellipsoid(0.26f, 0.22f, 0.27f).Move(0.16f, 0.42f, 0.0f), 0.14f)
             .Paint(FrogGreen, 0.0f, 0.55f);
         var belly = Sdf.Ellipsoid(0.22f, 0.17f, 0.24f).Move(0.18f, 0.26f, 0.0f).Paint(FrogBelly, 0.0f, 0.6f);
-        var mouth = Sdf.Capsule(new Vec3(0.37f, 0.38f, -0.2f), new Vec3(0.37f, 0.38f, 0.2f), 0.022f).Paint(Ink);
         var armL = Sdf.Capsule(new Vec3(0.2f, 0.2f, -0.2f), new Vec3(0.26f, 0.03f, -0.22f), 0.06f).Paint(FrogGreen, 0.0f, 0.55f);
         var armR = Sdf.Capsule(new Vec3(0.2f, 0.2f, 0.2f), new Vec3(0.26f, 0.03f, 0.22f), 0.06f).Paint(FrogGreen, 0.0f, 0.55f);
         var hindL = Sdf.Ellipsoid(0.17f, 0.14f, 0.12f).Move(-0.2f, 0.15f, -0.22f)
@@ -49,7 +48,7 @@ public static class Models
             .Bone("leg_r", new Vec3(-0.12f, 0.2f, 0.2f));
         var eyeL = Eye(-1.0f).Bone("eye_l", new Vec3(0.15f, 0.6f, -0.17f));
         var eyeR = Eye(1.0f).Bone("eye_r", new Vec3(0.15f, 0.6f, 0.17f));
-        var trunk = body.Smin(belly, 0.05f).Smin(armL, 0.04f).Smin(armR, 0.04f).Engrave(mouth, 0.012f)
+        var trunk = body.Smin(belly, 0.05f).Smin(armL, 0.04f).Smin(armR, 0.04f)
             .Bone("body", new Vec3(0.0f, 0.2f, 0.0f));
         return trunk.Smin(hindL, 0.05f).Smin(hindR, 0.05f).Smin(eyeL, 0.04f).Smin(eyeR, 0.04f);
     }

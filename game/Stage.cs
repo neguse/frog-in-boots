@@ -180,7 +180,7 @@ public static class Stage
     static List<float>? devCam;
     static bool devCamRead;
 
-    public static Camera MakeCamera(float titleK)
+    public static Camera MakeCamera(float titleK, float focusX)
     {
         if (!devCamRead)
         {
@@ -198,8 +198,13 @@ public static class Stage
             var d = devCam;
             return new Camera { Eye = new Vec3(d[0], d[1], d[2]), Target = new Vec3(d[3], d[4], d[5]), Fov = d[6], Near = 0.1f, Far = 120.0f };
         }
-        var eye = new Vec3(0.0f, 11.2f + titleK * 1.5f, -30.0f + titleK * 6.0f);
-        var target = new Vec3(0.0f, 5.35f + titleK * 0.5f, 0.0f);
+        // ゲームの間は全体を、題名の間はカエルに寄って写す。titleK (0..1) で間をつなぐ。
+        var gameEye = new Vec3(0.0f, 11.2f, -30.0f);
+        var gameTarget = new Vec3(0.0f, 5.35f, 0.0f);
+        var titleEye = new Vec3(focusX + 0.5f, 3.4f, -13.5f);
+        var titleTarget = new Vec3(focusX + 0.3f, 2.5f, 0.0f);
+        var eye = gameEye.Lerp(titleEye, titleK);
+        var target = gameTarget.Lerp(titleTarget, titleK);
         return new Camera { Eye = eye + Shake, Target = target + Shake, Fov = 30.0f, Near = 1.0f, Far = 120.0f };
     }
 

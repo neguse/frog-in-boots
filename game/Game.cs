@@ -80,7 +80,7 @@ public static class Game
         Stage.Build();
         var r = Stage.R!;
         Stage.Configure(r, 0.0f);
-        r.Begin(Stage.MakeCamera(0.0f));
+        r.Begin(Stage.MakeCamera(0.0f, 0.0f));
         r.End();
         Hud.Begin();
         Hud.DrawText("0", 0, 0, 100, Color.Hex(0xffffff), true);
@@ -106,7 +106,37 @@ public static class Game
         titleK = titleK + (titleTarget - titleK) * Math.Min(1.0f, dt * 4.0f);
         if (screen == Screen.Dying)
             UpdateDying(dt);
+        if (screen == Screen.Title)
+            UpdateTitle(dt);
         Draw(dt);
+    }
+
+    // 題名の間、カエルはときどき小さく跳ねる。
+    static float titleTime;
+
+    static void UpdateTitle(float dt)
+    {
+        var s = sim!;
+        float before = titleTime % 2.6f;
+        titleTime = titleTime + dt;
+        float p = titleTime % 2.6f;
+        if (p < before)
+            Stage.Kick(0.85f, 1.2f);
+        float hop = 0.45f;
+        if (p < hop)
+        {
+            s.State = FrogState.Air;
+            s.FY = 0.8f * (float)Math.Sin(Math.PI * p / hop);
+            s.VY = 3.0f - 12.0f * p / hop;
+        }
+        else
+        {
+            if (s.State == FrogState.Air)
+                Stage.Kick(1.25f, 0.75f);
+            s.State = FrogState.Ground;
+            s.FY = 0.0f;
+        }
+        Stage.Snapshot(s);
     }
 
     // 背景の和音と、伸びるブーツの唸り。
@@ -388,7 +418,7 @@ public static class Game
         r.Flash = Math.Min(0.8f, flashPulse + 0.7f * shockK * shockK);
         r.Desaturate = dead ? (shock > 0.0f ? 0.9f : 0.55f) : 0.0f;
         Stage.Shake = Fx.ShakeOffset();
-        r.Begin(Stage.MakeCamera(EaseInOut(titleK)));
+        r.Begin(Stage.MakeCamera(EaseInOut(titleK), Stage.Wx(s.P, s.FX)));
         Stage.DrawStatic(r, screen == Screen.Play ? s : null);
         bool dying = screen == Screen.Dying || screen == Screen.Over;
         if (screen != Screen.Title)

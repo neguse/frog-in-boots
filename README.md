@@ -35,8 +35,9 @@ dotnet run -c Release --project bot -- --runs $env:APPDATA\tth\runs.txt   # 人�
 ## Web にする
 
 ```powershell
-cd game
-..\.kit\lub\bin\lub.exe export web Game.csproj -o ..\out\web
+pwsh scripts/export-web.ps1        # out/web/index.html (1 枚で動く)
+pwsh scripts/export-web.ps1 -Qa    # 左上に FPS を出す確認用の版
+pwsh scripts/package.ps1           # itch.io に上げる out/tth-web.zip
 ```
 
-`out/web/index.html` 1 枚で動く。
+itch.io のページの設定、説明文、画像は [docs/itch.md](docs/itch.md) と `docs/itch/`。

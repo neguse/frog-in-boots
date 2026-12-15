@@ -161,7 +161,7 @@ public static class Game
         Cam.DeathK = Cam.DeathK + (deathTarget - Cam.DeathK) * Math.Min(1.0f, dt * (deathTarget > 0.0f ? 10.0f : 3.0f));
         float overTarget = screen == Screen.Over ? 1.0f : 0.0f;
         Cam.OverK = Cam.OverK + (overTarget - Cam.OverK) * Math.Min(1.0f, dt * (overTarget > 0.0f ? 1.5f : 4.0f));
-        Cam.Update(dt, Stage.Wx(sim!.P, sim.FX));
+        Cam.Update(dt, Stage.Wx(sim!.P, sim.FX), sim.FY + sim.P.HeadH);
         Stage.AirHold = screen == Screen.Play && sim.State == FrogState.Air && lastHeld;
         Stage.Dim = screen == Screen.Dying && shock > 0.0f ? Math.Min(1.0f, Stage.Dim + dt * 8.0f) : Math.Max(0.0f, Stage.Dim - dt * 3.0f);
         Stage.Shocked = screen == Screen.Dying && shock > 0.0f;

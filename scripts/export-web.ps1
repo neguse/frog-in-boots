@@ -37,6 +37,13 @@ $end = $html.IndexOf("</style>") + "</style>".Length
 if ($start -lt 0 -or $end -lt $start) { throw "unexpected page head" }
 $html = $html.Substring(0, $start) + $head + $html.Substring($end)
 
+# wasm を URL でなくバイト列で Emscripten に渡す。
+# 配る先が CSP の connect-src を 'self' に絞っていると、page が作る blob: の URL からの fetch が止められて起動しない。
+$module = "      locateFile:"
+$at = $html.IndexOf($module)
+if ($at -lt 0 -or $html.IndexOf($module, $at + 1) -ge 0) { throw "unexpected page module" }
+$html = $html.Substring(0, $at) + "      wasmBinary: files[`"player/lub.wasm`"],`n" + $html.Substring($at)
+
 # 配る page 自体がライセンスの表記を持つよう、lub の LICENSE、lub の第三者の一覧、フォントの OFL を、末尾に HTML のコメントで埋め込む。
 # コメントの中に "--" は書けないので、続くハイフンの間に空白を挟む。
 $notices = @(

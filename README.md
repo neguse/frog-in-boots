@@ -1,6 +1,6 @@
 # Frog in Boots (長靴をはいたカエル)
 
-スマホ縦向きのブラウザで遊ぶ 1 ボタンのゲーム。[lub](https://github.com/neguse/lub) v0.2.0-rc.8 で作る。
+スマホ縦向きのブラウザで遊ぶ 1 ボタンのゲーム。横長の画面では、遊ぶ面の左右に客席まで写る。[lub](https://github.com/neguse/lub) v0.2.0-rc.8 で作る。
 遊びの決まりは [docs/design.md](docs/design.md)。
 
 ## 用意

@@ -114,6 +114,19 @@ public static class Models
         return (r << 16) | (g << 8) | b;
     }
 
+    // 観客: 色を塗っていない小さなカエルの模型。瞳は紙の影の薄い色で、カエルと分かる程度に入れる。骨は持たず、Crowd が全体を動かす。
+    public static SdfNode Fan()
+    {
+        var body = Sdf.Ellipsoid(0.4f, 0.3f, 0.33f).Move(-0.02f, 0.32f, 0.0f)
+            .Smin(Sdf.Ellipsoid(0.26f, 0.22f, 0.27f).Move(0.16f, 0.42f, 0.0f), 0.14f);
+        var legs = Sdf.Ellipsoid(0.17f, 0.14f, 0.12f).Move(-0.2f, 0.15f, -0.22f)
+            .Union(Sdf.Ellipsoid(0.17f, 0.14f, 0.12f).Move(-0.2f, 0.15f, 0.22f));
+        var eyes = Sdf.Sphere(0.15f).Move(0.12f, 0.62f, -0.17f).Union(Sdf.Sphere(0.15f).Move(0.12f, 0.62f, 0.17f));
+        var pupils = Sdf.Sphere(0.06f).Move(0.25f, 0.68f, -0.24f).Union(Sdf.Sphere(0.06f).Move(0.25f, 0.68f, 0.24f))
+            .Paint(Crowd.Shade, 0.0f, 0.6f);
+        return body.Smin(legs, 0.05f).Smin(eyes, 0.04f).Paint(Crowd.Plain, 0.0f, 0.7f).Union(pupils);
+    }
+
     // カエルに大きすぎる革の長靴の足元。足首の上端が y = 0.34 で、そこから筒が伸びる。
     public static SdfNode Boot()
     {

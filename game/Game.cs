@@ -80,15 +80,15 @@ public static class Game
                     replayToggles.Add(int.Parse(t));
             }
         }
-        // 開発用: TTH_SIZE=720x1280 でネイティブの窓の大きさを変える (スクリーンショット用)。
+        // 窓の大きさ。TTH_SIZE=720x1280 があればそれに従う。Web 版では page が、枠の縦横比に合わせた大きさをこれで渡す。
         var size = Environment.GetEnvironmentVariable("TTH_SIZE");
-        if (Sys.IsWeb())
-            App.Config(new ConfigOpts { Width = Hud.LW, Height = Hud.LH });
-        else if (size != null && size != "")
+        if (size != null && size != "")
         {
             var wh = size.Split('x');
             App.Config(new ConfigOpts { Width = int.Parse(wh[0]), Height = int.Parse(wh[1]) });
         }
+        else if (Sys.IsWeb())
+            App.Config(new ConfigOpts { Width = Hud.ColW, Height = Hud.ColH });
         else
             App.Config(new ConfigOpts { Width = 540, Height = 960 });
     }
@@ -150,6 +150,7 @@ public static class Game
         PlayLoops();
         float vdt = freeze > 0.0f ? 0.0f : dt;
         Stage.Update(vdt);
+        Crowd.Update(vdt);
         Fx.Update(vdt);
         Hud.Update(dt);
         float titleTarget = screen == Screen.Title ? 1.0f : 0.0f;
@@ -428,6 +429,7 @@ public static class Game
             {
                 int pts = (int)e.X;
                 Hud.AddPopup($"+{pts}", W(s, s.FX, 1.5f), 1.1f, Gold(1.0f), 1.0f + 0.15f * e.A);
+                Crowd.Cheer(0.5f * e.A, Stage.Wx(p, s.FX));
                 Fx.Burst(W(s, s.FX, 0.6f), Gold(1.6f), 4 + e.A * 4, 5.0f + e.A, 0.2f, 0.9f);
                 Fx.Shake(0.04f + 0.03f * e.A);
                 Hud.ScorePunch = 1.0f;
@@ -479,6 +481,7 @@ public static class Game
             if (k >= 4)
                 slowmo = 0.3f + 0.05f * Math.Min(k, 8);
             Hud.AddPopup($"STOMP x{s.Crossed.Count}", W(s, e.X, 1.0f), 0.8f, Color.Hex(Models.Ink), 0.7f + 0.08f * k);
+            Crowd.Cheer(k, Stage.Wx(p, e.X));
             if (k >= 2)
                 Hud.Praise(k, W(s, s.FX, s.FY + 0.5f));
             // 押して高く跳ねた時は、踏み潰す音を少し高くし、ばねの音を重ねて聞き分けられるようにする
@@ -626,6 +629,7 @@ public static class Game
         r.Begin(Cam.Make(fx, s.FY));
         Stage.DrawStatic(r, screen == Screen.Play ? s : null);
         bool dying = screen == Screen.Dying || screen == Screen.Over;
+        Crowd.Draw(r, Stage.Paper, fx, dying, Stage.Dim);
         if (screen != Screen.Title)
         {
             Stage.DrawSnails(r, s, freeze > 0.0f ? 0.0f : dt, freeze > 0.0f);
@@ -665,7 +669,7 @@ public static class Game
         Gfx.EndPass();
     }
 
-    // かたつむりが現れる予告: 出てくる画面の端から、殻の色の柔らかい光がにじむ。現れる時が近いほど強く大きくなる。
+    // かたつむりが現れる予告: 出てくる遊ぶ面の端から、殻の色の柔らかい光がにじむ。現れる時が近いほど強く大きくなる。
     // 細い白い矢印を内向きに添える。同じ端に重なったら上へ積む。
     static void DrawWarnings(Sim s, Mat4 vp)
     {
@@ -679,7 +683,7 @@ public static class Game
                 continue;
             float k = 1.0f - MathUtil.Saturate(w.Timer / s.P.WarnSec);
             float pulse = 0.85f + 0.15f * (float)Math.Sin(Stage.Time * 12.0f);
-            float ex = w.Edge < 0 ? 0.0f : Hud.LW;
+            float ex = at.Value.X;
             float cy = at.Value.Y - n * 90.0f;
             var c = Color.Hex(Models.ShellColors[w.Kind]);
             for (int i = 0; i < 4; i++)
@@ -701,12 +705,13 @@ public static class Game
     {
         var ink = Color.Hex(Models.Ink);
         var gold = Color.Hex(Models.Gold);
-        float cx = Hud.LW * 0.5f;
         Hud.Begin();
+        float cx = Hud.LW * 0.5f;
+        float left = cx - Hud.ColW * 0.5f;
         if (showFps)
-            Hud.DrawText($"{(int)Sys.ActualFps()} FPS", 80.0f, 50.0f, 36.0f, Color.Rgb(0.9f, 0.2f, 0.2f), false);
+            Hud.DrawText($"{(int)Sys.ActualFps()} FPS", left + 80.0f, 50.0f, 36.0f, Color.Rgb(0.9f, 0.2f, 0.2f), false);
         if (muted)
-            Hud.DrawText("MUTED (M)", 90.0f, 96.0f, 32.0f, Color.Rgb(ink.R, ink.G, ink.B, 0.55f), false);
+            Hud.DrawText("MUTED (M)", left + 90.0f, 96.0f, 32.0f, Color.Rgb(ink.R, ink.G, ink.B, 0.55f), false);
         if (screen == Screen.Title)
         {
             float a = 1.0f - MathUtil.Saturate((1.0f - titleK) * 3.0f);
@@ -726,7 +731,7 @@ public static class Game
 
         float punch = 1.0f + 0.25f * Hud.ScorePunch;
         Hud.DrawText($"{s.Score}", cx, 140.0f, 120.0f * punch, ink, true);
-        Hud.DrawText($"BEST {Math.Max(best, s.Score)}", Hud.LW - 90.0f, 60.0f, 36.0f, Color.Rgb(ink.R, ink.G, ink.B, 0.55f), false);
+        Hud.DrawText($"BEST {Math.Max(best, s.Score)}", left + Hud.ColW - 90.0f, 60.0f, 36.0f, Color.Rgb(ink.R, ink.G, ink.B, 0.55f), false);
 
         if (screen == Screen.Play && s.State == FrogState.Air && s.Crossed.Count > 0)
         {

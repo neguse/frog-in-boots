@@ -1,4 +1,4 @@
-// 手続きで組むメッシュ: 床から奥の壁へ曲面でつながるホリゾント、天井のトゲ、破片。
+// 手続きで組むメッシュ: 床から奥の壁へ曲面でつながるホリゾント、天井のトゲ、袖の塔、破片。
 // 色は頂点色に焼き、Renderer3d の Tint は白のまま描くか、白い頂点色に Tint を掛けて使う。
 
 using System;
@@ -144,16 +144,18 @@ public static class Meshes
         return b.Build();
     }
 
-    // 天井の梁と、下を向いた四角錐のトゲの列。トゲの先は y = tipY。
-    public static MeshData SpikeRow(float halfW, float tipY, float spikeH, float pitch, float beamH)
+    // 天井の梁と、下を向いた四角錐のトゲの列。トゲの先は y = tipY。梁は beamHalfW まで、トゲは spikeHalfW まで並ぶ。
+    public static MeshData SpikeRow(float beamHalfW, float spikeHalfW, float tipY, float spikeH, float pitch, float beamH)
     {
         var b = new MeshBuilder();
         var ink = MeshBuilder.Rgb(Ink);
         float baseY = tipY + spikeH;
-        b.Box(new Vec3(-halfW, baseY, -0.45f), new Vec3(halfW, baseY + beamH, 0.45f), ink, 0.0f, 0.6f);
+        b.Box(new Vec3(-beamHalfW, baseY, -0.45f), new Vec3(beamHalfW, baseY + beamH, 0.45f), ink, 0.0f, 0.6f);
         float hs = pitch * 0.5f;
-        for (float x = -halfW + hs; x < halfW; x += pitch)
+        int count = (int)Math.Floor(spikeHalfW * 2.0f / pitch);
+        for (int n = 0; n < count; n++)
         {
+            float x = (n - (count - 1) * 0.5f) * pitch;
             for (int row = -1; row <= 1; row += 2)
             {
                 float zc = row * 0.2f;
@@ -167,6 +169,23 @@ public static class Meshes
                 b.Tri(p2, p3, tip, ink, 0.2f, 0.45f);
                 b.Tri(p3, p0, tip, ink, 0.2f, 0.45f);
             }
+        }
+        return b.Build();
+    }
+
+    // 袖の塔: 遊ぶ面の両端に立つ紙の白の塔 (x = ±inner から ±outer まで、高さ top)。
+    // 足元に、かたつむりが通る横向きの穴 (奥行き ±holeZ、高さ holeY) が開く。
+    public static MeshData Wings(float inner, float outer, float halfZ, float top, float holeZ, float holeY)
+    {
+        var b = new MeshBuilder();
+        var c = MeshBuilder.Rgb(Paper);
+        for (int side = -1; side <= 1; side += 2)
+        {
+            float x0 = side < 0 ? -outer : inner;
+            float x1 = side < 0 ? -inner : outer;
+            b.Box(new Vec3(x0, 0.0f, -halfZ), new Vec3(x1, holeY, -holeZ), c, 0.0f, 0.9f);
+            b.Box(new Vec3(x0, 0.0f, holeZ), new Vec3(x1, holeY, halfZ), c, 0.0f, 0.9f);
+            b.Box(new Vec3(x0, holeY, -halfZ), new Vec3(x1, top, halfZ), c, 0.0f, 0.9f);
         }
         return b.Build();
     }

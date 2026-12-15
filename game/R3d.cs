@@ -1,5 +1,6 @@
 // lubx の Renderer3d を写し、トーンマップの後の色調整を足したもの。
 // AgX の暗い側の範囲を狭めて黒を締め、色ずれ、閃光、彩度をゲームから操作する。
+// 影を落とさない描画 (DrawNoShadow) も足す。
 // 光や影などのオプションの型は lubx のもの (Renderer3dLight など) をそのまま使う。
 
 using System;
@@ -741,6 +742,8 @@ public class R3d
 
     private string key;
     private List<Renderer3dDrawCmd> draws = new List<Renderer3dDrawCmd>();
+    // draws と同じ並びで、影の pass に入れるかどうか。
+    private List<bool> casts = new List<bool>();
     private Mat4? view = null;
     private Mat4? proj = null;
     private Mat4? vp = null;
@@ -806,6 +809,7 @@ public class R3d
         eye = cam.Eye;
         // draws を空にする。
         draws = new List<Renderer3dDrawCmd>();
+        casts = new List<bool>();
     }
 
     /// <summary>描画を記録する (実行は `End()`)。
@@ -831,6 +835,17 @@ public class R3d
         }
         draws.Add(new Renderer3dDrawCmd(mesh, model, tint, blend, bones,
             shader, textures));
+        casts.Add(true);
+    }
+
+    /// <summary>描画を記録する。影を受けるが、影を落とさない。
+    /// </summary>
+    public void DrawNoShadow(Mesh3d? mesh, Mat4 model, Draw3dOpts? opts = null)
+    {
+        int before = draws.Count;
+        Draw(mesh, model, opts);
+        if (draws.Count > before)
+            casts[before] = false;
     }
 
     private Mat4 LightMvp()
@@ -862,9 +877,10 @@ public class R3d
     {
         Gfx.BeginPass(new PassOpts { DepthTarget = shadowMap, ClearDepth = 1.0f });
         var bindings = passBindings;
-        foreach (var d in draws)
+        for (int i = 0; i < draws.Count; i++)
         {
-            if (d.Blend != null)
+            var d = draws[i];
+            if (d.Blend != null || !casts[i])
                 continue; // 半透明は影を落とさない
             var vb = d.Mesh.Vb;
             var ib = d.Mesh.Ib;
@@ -959,6 +975,7 @@ public class R3d
         Render();
         // 描いた命令は次の frame に持ち越さない (持ち越すと、状態の控えがそれを生かし続ける)
         draws = new List<Renderer3dDrawCmd>();
+        casts = new List<bool>();
     }
 
     private void Render()

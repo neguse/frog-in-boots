@@ -1,5 +1,6 @@
 // 3D の上に重ねる 2D の表示: 得点、ポップアップ、題名、ゲームオーバー、ショックの閃光。
-// 論理 720x1280 px (左上が原点) で描く。
+// 論理の画面 (左上が原点) は高さ 1280 px で、幅は窓の縦横比に合わせて広がる。
+// 題名や得点は、左右の中央に置いた 720x1280 px の柱の中に描く。縦画面ではこの柱がちょうど画面になる。
 
 using System;
 using System.Collections.Generic;
@@ -11,8 +12,10 @@ public readonly record struct Popup(string Text, Vec3 At, float Age, float Life,
 
 public static class Hud
 {
-    public const int LW = 720;
-    public const int LH = 1280;
+    public const int ColW = 720;
+    public const int ColH = 1280;
+    public static int LW = ColW;
+    public static int LH = ColH;
 
     static SpriteBatch? batch;
     static Text? big;
@@ -147,6 +150,9 @@ public static class Hud
 
     public static void Begin()
     {
+        Gfx.Size(out var w, out var h);
+        LW = (int)Math.Round((float)ColH * w / Math.Max(h, 1));
+        batch!.LogicalW = LW;
         Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, Load = Gfx.LoadAction.Load });
         batch!.Begin();
     }

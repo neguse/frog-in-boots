@@ -1,5 +1,6 @@
 // 3D の舞台。Sim の状態を、白いホリゾントの上の模型として描く。
 // 座標: Sim の x (0..Width) は世界の X = x - Width / 2、Sim の y は世界の Y、遊ぶ面は Z = 0。カメラは -Z 側から見る。
+// 遊ぶ面 (世界の X が ±4.5) の両端に袖の塔が立ち、その外側が客席 (Crowd)。横長の画面では塔と客席まで写る。
 
 using System;
 using System.Collections.Generic;
@@ -24,6 +25,12 @@ public static class Stage
     static Mesh3d? cyclo;
     static Mesh3d? plinth;
     static Mesh3d? spikes;
+    static Mesh3d? wings;
+    // 舞台 (ホリゾントと台) の半幅。どの縦横比の画面でも端が写らない広さにする。
+    const float StageHalfW = 44.0f;
+    // 袖の塔は x = ±WingInner から ±WingOuter まで。かたつむりは塔の足元の穴の中に現れ、そこから遊ぶ面へ出てくる。
+    const float WingInner = 4.8f;
+    const float WingOuter = 5.6f;
     public static Mesh3d? ShardMesh;
     public static Mesh3d? RingMesh;
     public static Mesh3d? Ball;
@@ -98,12 +105,16 @@ public static class Stage
         }
         plinth = new Mesh3d("tth/plinth");
         var pb = new MeshBuilder();
-        pb.Box(new Vec3(-16.0f, -6.0f, -2.6f), new Vec3(16.0f, -0.35f, 7.0f), MeshBuilder.Rgb(Models.Ink), 0.0f, 0.7f);
+        pb.Box(new Vec3(-StageHalfW, -6.0f, -2.6f), new Vec3(StageHalfW, -0.35f, 7.0f), MeshBuilder.Rgb(Models.Ink), 0.0f, 0.7f);
         plinth.Rebuild(pb.Build());
         cyclo = new Mesh3d("tth/cyclo");
-        cyclo.Rebuild(Meshes.Cyclorama(16.0f, -2.6f, 3.0f, 4.5f, 40.0f));
+        cyclo.Rebuild(Meshes.Cyclorama(StageHalfW, -2.6f, 3.0f, 4.5f, 40.0f));
+        // 梁は塔の上に載り、トゲは塔の間にだけ並ぶ
         spikes = new Mesh3d("tth/spikes");
-        spikes.Rebuild(Meshes.SpikeRow(16.0f, 10.25f, 0.42f, 0.38f, 0.5f));
+        spikes.Rebuild(Meshes.SpikeRow(WingOuter, WingInner, 10.25f, 0.42f, 0.38f, 0.5f));
+        wings = new Mesh3d("tth/wings");
+        wings.Rebuild(Meshes.Wings(WingInner, WingOuter, 0.95f, 10.67f, 0.62f, 1.25f));
+        Crowd.Build();
         ShardMesh = new Mesh3d("tth/shard");
         ShardMesh.Rebuild(Meshes.Shard());
         RingMesh = new Mesh3d("tth/ring");
@@ -121,10 +132,12 @@ public static class Stage
     public static void Invalidate()
     {
         built = false;
+        Crowd.Invalidate();
     }
 
     public static void ResetRun()
     {
+        Crowd.Reset();
         vis.Clear();
         SquashX = 1.0f;
         SquashY = 1.0f;
@@ -164,6 +177,9 @@ public static class Stage
 
     static Color C(Vec3 v) => Color.Rgb(v.X, v.Y, v.Z);
 
+    // 今の時刻の紙の色。舞台と同じ紙でできた物 (塔、客席、観客) に掛ける。
+    public static Color Paper => C(day.Paper);
+
     public static void Configure(R3d r, DayKey d)
     {
         day = d;
@@ -200,8 +216,10 @@ public static class Stage
 
     public static void DrawStatic(R3d r, Sim? s)
     {
-        r.Draw(cyclo, Mat4.Identity(), new Draw3dOpts { Tint = C(day.Paper) });
+        r.Draw(cyclo, Mat4.Identity(), new Draw3dOpts { Tint = Paper });
         r.Draw(plinth, Mat4.Identity());
+        // 塔は影を落とさない。低い光の時に、遊ぶ面を横切る長い影になるため。
+        r.DrawNoShadow(wings, Mat4.Identity(), new Draw3dOpts { Tint = Paper });
         // 奥の壁の太陽 (青い時間は月)。光の輪を重ねてにじませる。影は落とさない。
         if (day.SunSize > 0.01f)
         {

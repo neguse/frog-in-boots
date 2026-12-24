@@ -13,12 +13,12 @@ static class Hud
     public const int ColW = 720;
     public const int ColH = 1280;
     public static int LW = ColW;
-    public static int LH = ColH;
 
-    static SpriteBatch? batch = null;
-    static Text? big = null;
-    static Text? small = null;
-    static Atlas? white = null;
+    public const string FontPath = "data/fonts/BebasNeue-Regular.ttf";
+    static readonly SpriteBatch batch = new SpriteBatch { Key = "tth/hud", LogicalW = ColW, LogicalH = ColH };
+    static readonly Text big = new Text { Key = "tth/bebas_big", Path = FontPath, Px = 128, AtlasSize = 1024 };
+    static readonly Text small = new Text { Key = "tth/bebas_small", Path = FontPath, Px = 56, AtlasSize = 512 };
+    static readonly Atlas white = new Atlas { Key = "tth/white" };
     static List<Popup> popups = [];
     public static float ScorePunch = 0;
 
@@ -70,37 +70,26 @@ static class Hud
             Layer();
         }
         var c = praiseColors[k];
-        var b = batch ?? throw new Exception("no batch");
-        Logo.Pop(b, word, LW * 0.5f, cy, size, sx, sy, new Color(c.R, c.G, c.B, a), new Color(0.07f, 0.07f, 0.09f, a));
+        Logo.Pop(batch, word, LW * 0.5f, cy, size, sx, sy, new Color(c.R, c.G, c.B, a), new Color(0.07f, 0.07f, 0.09f, a));
         Layer();
-        Logo.Pop(b, $"{praiseK} STOMPS", LW * 0.5f, cy + 64.0f, 52.0f, 1.0f, 1.0f, new Color(1.0f, 1.0f, 1.0f, a), new Color(0.07f, 0.07f, 0.09f, a));
+        Logo.Pop(batch, $"{praiseK} STOMPS", LW * 0.5f, cy + 64.0f, 52.0f, 1.0f, 1.0f, new Color(1.0f, 1.0f, 1.0f, a), new Color(0.07f, 0.07f, 0.09f, a));
     }
 
-    public static bool Load()
+    // 起動した時と、コードを書き換えた時に呼ぶ。
+    public static void Build()
     {
-        var b = batch ?? new SpriteBatch { Key = "tth/hud", LogicalW = LW, LogicalH = LH };
-        batch = b;
-        if (white == null)
-        {
-            List<int> px = [];
-            for (int i = 0; i < 4 * 4 * 4; i++)
-                px.Add(255);
-            // TODO(tcs): the pixels are a List<byte> now
-            white = AtlasOf("tth/white", 4, 4, px);
-        }
-        var w = white ?? throw new Exception("no white");
-        bool ok = b.Ensure() && w.Ensure();
-        var ttf = Io.LoadBytes("data/fonts/BebasNeue-Regular.ttf").Data;
-        if (ttf == null)
-            return false;
-        var bigNow = big ?? new Text { Key = "tth/bebas_big", Path = "data/fonts/BebasNeue-Regular.ttf", Px = 128, AtlasSize = 1024 };
-        big = bigNow;
-        var s = small ?? new Text { Key = "tth/bebas_small", Path = "data/fonts/BebasNeue-Regular.ttf", Px = 56, AtlasSize = 512 };
-        small = s;
-        bigNow.Ensure();
-        s.Ensure();
-        Logo.Load();
-        return ok;
+        white.SetPixels(4, 4, Lists.Repeat((byte)255, 4 * 4 * 4));
+    }
+
+    // 文字と画像を、描かない frame でも宣言する。毎 frame 呼ぶ。font をまだ読めていなければ false。
+    public static bool Ensure()
+    {
+        batch.Ensure();
+        white.Ensure();
+        big.Ensure();
+        small.Ensure();
+        Logo.Ensure();
+        return big.Ready();
     }
 
     public static void Clear()
@@ -132,7 +121,7 @@ static class Hud
 
     public static Vec3? Project(Mat4 vp, Vec3 w)
     {
-        return Camera3d.Project(vp, w, LW, LH);
+        return Camera3d.Project(vp, w, LW, ColH);
     }
 
     static void Centered(SpriteBatch b, Text f, string s, float cx, float baseline, float scale, Color tint, bool shadow)
@@ -143,78 +132,71 @@ static class Hud
         f.Draw(b, s, cx - w * 0.5f, baseline, tint, scale);
     }
 
+    // px の大きさで描くのに使う font。
+    static Text FontOf(float px) => px >= 70.0f ? big : small;
+
     public static void DrawText(string s, float cx, float baseline, float px, Color tint, bool shadow)
     {
-        var b = batch ?? throw new Exception("no batch");
-        var f = px >= 70.0f ? (big ?? throw new Exception("no big")) : (small ?? throw new Exception("no small"));
-        Centered(b, f, s, cx, baseline, px / f.Px, tint, shadow);
+        var f = FontOf(px);
+        Centered(batch, f, s, cx, baseline, px / f.Px, tint, shadow);
     }
 
     public static void Begin()
     {
         var (w, h) = Gfx.Size();
         LW = (int)Math.Round((float)ColH * w / Math.Max(h, 1));
-        var b = batch ?? throw new Exception("no batch");
-        b.LogicalW = LW;
+        batch.LogicalW = LW;
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, Load = GfxLoadAction.Load });
-        b.Begin();
+        batch.Begin();
     }
 
     public static void End()
     {
-        var b = batch ?? throw new Exception("no batch");
-        b.Flush();
+        batch.Flush();
         Gfx.EndPass();
     }
 
     // 文字の層を一度描き切って、次の層を上に重ねる。
     public static void Layer()
     {
-        var b = batch ?? throw new Exception("no batch");
-        b.Flush();
-        b.Begin();
+        batch.Flush();
+        batch.Begin();
     }
 
-    public static SpriteBatch Batch() => batch ?? throw new Exception("no batch");
+    public static SpriteBatch Batch() => batch;
 
     public static void Rect(float x, float y, float w, float h, Color c)
     {
-        var b = batch ?? throw new Exception("no batch");
-        b.Rect(x, y, w, h, c);
+        batch.Rect(x, y, w, h, c);
     }
 
     public static void Disc(float cx, float cy, float r, Color c)
     {
-        var b = batch ?? throw new Exception("no batch");
-        b.Disc(cx, cy, r, c);
+        batch.Disc(cx, cy, r, c);
     }
 
     // 中心 (cx, cy) から角度 a の向きに、r0 から r1 まで伸びる太さ w の線。
     public static void Ray(float cx, float cy, float a, float r0, float r1, float w, Color c)
     {
         float mid = (r0 + r1) * 0.5f;
-        var b = batch ?? throw new Exception("no batch");
-        b.Sprite(white ?? throw new Exception("no white"), new Rect(0, 0, 4, 4), cx + Math.Cos(a) * mid, cy + Math.Sin(a) * mid, r1 - r0, w, a, c);
+        batch.Sprite(white, new Rect(0, 0, 4, 4), cx + Math.Cos(a) * mid, cy + Math.Sin(a) * mid, r1 - r0, w, a, c);
     }
 
     public static void DrawPopups(Mat4 vp)
     {
         foreach (var p in popups)
         {
-            var sp = Project(vp, p.At);
-            if (sp is not { } v)
+            if (Project(vp, p.At) is not { } v)
                 continue;
             float k = p.Age / p.Life;
             float pop = k < 0.15f ? 0.6f + 0.4f * Stage.EaseOutBack(k / 0.15f) : 1.0f;
             float a = k < 0.7f ? 1.0f : 1.0f - (k - 0.7f) / 0.3f;
             // 画面の端で切れないよう、文字の幅の分だけ内側に寄せる
             float px = 64.0f * p.Scale * pop;
-            var f = px >= 70.0f ? (big ?? throw new Exception("no big")) : (small ?? throw new Exception("no small"));
+            var f = FontOf(px);
             float half = f.Width(p.Text, px / f.Px) * 0.5f + 12.0f;
             float x = Math.Clamp(v.X, half, LW - half);
             DrawText(p.Text, x, v.Y, px, new Color(p.Tint.R, p.Tint.G, p.Tint.B, a), true);
         }
     }
-
-    static Atlas AtlasOf(string key, int w, int h, List<byte> pixels) { var atlas = new Atlas { Key = key }; atlas.SetPixels(w, h, pixels); return atlas; }
 }

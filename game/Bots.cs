@@ -1,5 +1,5 @@
 // 自動で遊ぶボット。Sim の 1 tick ごとに押しているかを返す。
-// lub のゲーム (環境変数 TTH_BOT) と dotnet のボット実行 (bot/) の両方が使う。
+// lub のゲーム (引数 bot=<名前>) と dotnet のボット実行 (bot/) の両方が使う。
 
 interface IBot
 {
@@ -157,7 +157,7 @@ class PlannerBot : IBot
     // これより長く押すとトゲに届く。
     int MaxHold(Sim s) => (int)Math.Ceiling(s.SafeBoot() / (s.P.GrowSpeed * Sim.Dt));
 
-    (int BestWait, int BestHold) Plan(Sim s)
+    (int Wait, int Hold) Plan(Sim s)
     {
         int samples = Math.Max(1, O.Beliefs);
         List<Sim> worlds = [];
@@ -201,22 +201,17 @@ class PlannerBot : IBot
                 at = at - 1;
             order.Insert(at, i);
         }
-        var bestWait = waits[order[0]];
-        var bestHold = holds[order[0]];
+        var best = (waits[order[0]], holds[order[0]]);
         if (!O.LookAhead)
-            return (bestWait, bestHold);
+            return best;
         foreach (var i in order)
         {
             if (landed[i] is not { } c || values[i] < -500.0f)
                 break;
             if (CanContinue(c))
-            {
-                bestWait = waits[i];
-                bestHold = holds[i];
-                return (bestWait, bestHold);
-            }
+                return (waits[i], holds[i]);
         }
-        return (bestWait, bestHold);
+        return best;
     }
 
     // 決めた組を最後まで進め、得点と着地の余裕を返す。死んだら大きな負の値。
@@ -285,8 +280,7 @@ class PlannerBot : IBot
             var sn = c.Snails[i];
             var k = c.P.Kinds[sn.Kind];
             float full = sn.Moving ? k.Move : k.Stop;
-            sn = sn with { Timer = full * Rng.Next() };
-            c.Snails[i] = sn;
+            c.Snails[i] = sn with { Timer = full * Rng.Next() };
         }
         c.Rng = Rng.NextInt();
         return c;

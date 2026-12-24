@@ -39,9 +39,8 @@ static class Crowd
     public const int Plain = 0xF6F3EC;
     public const int Shade = 0xA9A198;
 
-    static bool built = false;
-    static Mesh3d? stands = null;
-    static Mesh3d? fanMesh = null;
+    static readonly Mesh3d stands = new Mesh3d { Key = "tth/stands" };
+    static readonly Mesh3d fanMesh = new Mesh3d { Key = "tth/fan" };
     static List<Fan> fans = [];
     static float time = 0;
 
@@ -73,14 +72,8 @@ static class Crowd
 
     public static void Build()
     {
-        if (built)
-            return;
-        var s = new Mesh3d { Key = "tth/stands" };
-        stands = s;
-        s.SetData(StandsMesh());
-        var fm = new Mesh3d { Key = "tth/fan" };
-        fanMesh = fm;
-        fm.SetSdf(Models.Fan(), 32);
+        stands.SetData(StandsMesh());
+        fanMesh.SetSdf(Models.Fan(), 32);
         fans.Clear();
         int n = 0;
         for (int side = -1; side <= 1; side += 2)
@@ -105,12 +98,6 @@ static class Crowd
                 }
             }
         }
-        built = true;
-    }
-
-    public static void Invalidate()
-    {
-        built = false;
     }
 
     // 始め直す時に、跳ねている観客を席に戻す。
@@ -153,12 +140,11 @@ static class Crowd
     public static void Draw(R3d r, Color paper, float frogX, bool dead, float dim)
     {
         r.DrawNoShadow(stands, Mat4.Identity, new Draw3dOptions { Tint = paper });
-        var vp = r.ViewProj ?? Mat4.Identity;
         float shade = 1.0f - 0.45f * dim;
         foreach (var f in fans)
         {
             // 画面の外の観客は描かない (縦画面では客席がほとんど写らない)
-            if (Camera3d.Project(vp, new Vec3(f.At.X, f.At.Y + 0.4f, f.At.Z), 1.0f, 1.0f) is not { } sp || sp.X < -0.06f || sp.X > 1.06f || sp.Y < -0.1f || sp.Y > 1.1f)
+            if (Camera3d.Project(r.ViewProj, new Vec3(f.At.X, f.At.Y + 0.4f, f.At.Z), 1.0f, 1.0f) is not { } sp || sp.X < -0.06f || sp.X > 1.06f || sp.Y < -0.1f || sp.Y > 1.1f)
                 continue;
             float y = 0.0f;
             float sy = 1.0f + 0.03f * Math.Sin(time * 2.2f + f.Phase * 6.2832f);

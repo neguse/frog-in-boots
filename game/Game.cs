@@ -3,7 +3,7 @@
 using Lub;
 using Lubx;
 
-enum Screen { Title , Play , Dying , Over  }
+enum Screen { Title, Play, Dying, Over }
 
 class Game : IGame
 {
@@ -11,9 +11,10 @@ class Game : IGame
     const int RulesVersion = 5;
     const float ShockSec = 1.0f;
 
-    FixedStep? step = null;
-    SimParams prm = new SimParams { };
-    Sim? sim = null;
+    Options options = new Options { };
+    FixedStep step = new FixedStep { };
+    // 題名の間は、立っているカエルだけを見せる。始めるたびに StartRun が作り直す。
+    Sim sim = new Sim { P = new SimParams { }, Rng = 1, FX = 0.0f };
     Screen screen = Screen.Title;
     float screenTime = 0;
     float titleK = 1.0f;
@@ -41,101 +42,38 @@ class Game : IGame
     // 1 回のジャンプの中で続けて踏んだ数と、続けて踏んだ後の一瞬のスローの残り秒
     int stompChain = 0;
     float slowmo = 0;
-    List<Color> Confetti = [
+    static readonly List<Color> confetti = [
         new Color(1.6f, 1.25f, 0.4f), Color.Hex(0x4F7CFF), Color.Hex(0xFF8A1F), Color.Hex(0xE94FB0), Color.Hex(0x47C266), new Color(1.4f, 1.4f, 1.4f),
     ];
 
-    // 環境変数で自動で遊ぶ: TTH_BOT=<ボットの名前> か TTH_REPLAY=<seed>;<押した/離した tick の列>。
-    string? botName = null;
+    // 自動で遊ぶ時のボット (引数 bot) と、記録 (引数 replay) をどこまで再生したか。
     IBot? bot = null;
-    int replaySeed = 0;
-    List<int>? replayToggles = null;
     int replayAt = 0;
     bool replayHeld = false;
-    int skipTo = 0;
-    // 開発用: TTH_FPS=1 か、確認用の版 (data/qa.txt を入れて出した Web 版) で、左上に FPS を出す。
+    // 確認用の版 (data/qa.txt を入れて出した Web 版) では、いつも FPS を出す。
     const string QaPath = "data/qa.txt";
     bool showFps = false;
-    bool qaRead = false;
 
     public void Init()
     {
-        botName = Args.Value("bot");
-        if (Args.Value("skip") is { } skip && skip != "")
-            skipTo = skip.ToIntOrNull() ?? 0;
-        showFps = Args.Value("fps") != null;
-        if (Args.Value("replay") is { } replay && replay != "")
-        {
-            // TODO(tcs): 'x' is a number now: compare it with s.ByteAt(at) or s.CodeAt(at), or write "x"
-            var parts = replay.Split(';');
-            replaySeed = parts[0].ToIntOrNull() ?? 0;
-            List<int> rt = [];
-            replayToggles = rt;
-            if (parts.Length > 1 && parts[1] != "")
-            {
-                // TODO(tcs): this is no TinyC#: foreach over 
-                // TODO(tcs): 'x' is a number now: compare it with s.ByteAt(at) or s.CodeAt(at), or write "x"
-                foreach (var t in parts[1].Split(','))
-                    rt.Add(t.ToIntOrNull() ?? 0);
-            }
-        }
-        // 窓の大きさ。TTH_SIZE=720x1280 があればそれに従う。Web 版では page が、枠の縦横比に合わせた大きさをこれで渡す。
-        if (Args.Value("size") is { } size && size != "")
-        {
-            // TODO(tcs): 'x' is a number now: compare it with s.ByteAt(at) or s.CodeAt(at), or write "x"
-            var wh = size.Split('x');
-            App.Config(new ConfigOptions { Width = wh[0].ToIntOrNull() ?? 0, Height = wh[1].ToIntOrNull() ?? 0 });
-        }
-        else if (Sys.IsWeb())
-            App.Config(new ConfigOptions { Width = Hud.ColW, Height = Hud.ColH });
-        else
-            App.Config(new ConfigOptions { Width = 540, Height = 960 });
-    }
-
-    // TODO(tcs): this runs at the start of the first frame now, and of the first one after a reload
-    void OnReload()
-    {
-        Stage.Invalidate();
-    }
-
-    void OnExport()
-    {
-        // 確認用の版を出す時だけ data/qa.txt があり、page に入る
-        _ = Io.LoadText(QaPath);
-        _ = Hud.Load();
-        Stage.Build();
-        var r = Stage.R ?? throw new Exception("no r");
-        Stage.Configure(r, Day.At(Day.TitleTime));
-        r.Begin(Cam.Make(0.0f, 0.0f));
-        r.End();
-        Hud.Begin();
-        Hud.DrawText("0", 0, 0, 100, Color.Hex(0xffffff), true);
-        Hud.End();
+        options = Options.Read(App.Args());
+        sim = Sim.Make(1, sim.P);
+        // Web 版では page が、枠の縦横比に合わせた大きさを引数 size で渡す。
+        var size = options.Size ?? (Sys.IsWeb() ? new WindowSize(Hud.ColW, Hud.ColH) : new WindowSize(540, 960));
+        App.Config(new ConfigOptions { Width = size.W, Height = size.H });
     }
 
     public void Frame(float dt)
     {
-        if (App.JustLoaded()) OnReload();
-        if (App.Exporting())
+        if (App.JustLoaded())
         {
-            OnExport();
-            return;
+            Stage.Build();
+            Hud.Build();
+            showFps = options.ShowFps || Io.LoadText(QaPath).Text != null;
         }
-        if (!Hud.Load())
+        if (!Hud.Ensure())
             return;
-        Stage.Build();
-        var simNow = sim ?? Sim.Make(1, prm);
-        sim = simNow;
-        var stepNow = step ?? new FixedStep { };
-        step = stepNow;
         LoadBest();
-        if (!qaRead)
-        {
-            qaRead = true;
-            var qa = Io.LoadText(QaPath).Text;
-            if (qa != null)
-                showFps = true;
-        }
         // 続けて踏んだ直後は、一瞬だけ時間をゆっくり進める
         float timeScale = 1.0f;
         if (slowmo > 0.0f)
@@ -143,19 +81,22 @@ class Game : IGame
             slowmo = slowmo - dt;
             timeScale = 0.45f;
         }
-        // 開発用: TTH_SKIP=<tick> で、自動で遊ぶ回をその tick まで一気に進める (見せ場を録画する時)。
-        if (skipTo > 0 && Auto() && simNow.Tick < skipTo)
+        // 引数 skip があれば、自動で遊ぶ回をその tick まで一気に進める
+        if (Auto() && sim.Tick < options.SkipTo)
         {
-            for (int i = 0; i < 200 && (screen == Screen.Title || simNow.Tick < skipTo); i++)
+            for (int i = 0; i < 200 && (screen == Screen.Title || sim.Tick < options.SkipTo); i++)
                 Tick();
             Fx.Clear();
             Hud.Clear();
         }
         else
-            stepNow.Add(dt * timeScale);
-            while (stepNow.Next()) Tick();
+        {
+            step.Add(dt * timeScale);
+            while (step.Next())
+                Tick();
+        }
 
-        Sound.Update(dt);
+        Sound.Update(dt, options.SoundCheck);
         PlayLoops();
         float vdt = freeze > 0.0f ? 0.0f : dt;
         Stage.Update(vdt);
@@ -170,10 +111,8 @@ class Game : IGame
         Cam.DeathK = Cam.DeathK + (deathTarget - Cam.DeathK) * Math.Min(1.0f, dt * (deathTarget > 0.0f ? 10.0f : 3.0f));
         float overTarget = screen == Screen.Over ? 1.0f : 0.0f;
         Cam.OverK = Cam.OverK + (overTarget - Cam.OverK) * Math.Min(1.0f, dt * (overTarget > 0.0f ? 1.5f : 4.0f));
-        // TODO(tcs): Tick() may have put another sim in place
-        Cam.Update(dt, Stage.Wx(simNow.P, simNow.FX), simNow.FY + simNow.P.HeadH);
-        // TODO(tcs): Tick() may have put another sim in place
-        Stage.AirHold = screen == Screen.Play && simNow.State == FrogState.Air && lastHeld;
+        Cam.Update(dt, Stage.Wx(sim.P, sim.FX), sim.FY + sim.P.HeadH);
+        Stage.AirHold = screen == Screen.Play && sim.State == FrogState.Air && lastHeld;
         Stage.Dim = screen == Screen.Dying && shock > 0.0f ? Math.Min(1.0f, Stage.Dim + dt * 8.0f) : Math.Max(0.0f, Stage.Dim - dt * 3.0f);
         Stage.Shocked = screen == Screen.Dying && shock > 0.0f;
         UpdateIdle(dt);
@@ -191,8 +130,7 @@ class Game : IGame
 
     void UpdateIdle(float dt)
     {
-        var s = sim ?? throw new Exception("no sim");
-        if (screen != Screen.Play || s.State != FrogState.Ground || lastHeld)
+        if (screen != Screen.Play || sim.State != FrogState.Ground || lastHeld)
         {
             idleTime = 0.0f;
             return;
@@ -226,7 +164,7 @@ class Game : IGame
 
     void Trail(float dt)
     {
-        var s = sim ?? throw new Exception("no sim");
+        var s = sim;
         if (s.State != FrogState.Air || s.LaunchLevel < 4)
             return;
         trailIn = trailIn - dt;
@@ -241,7 +179,7 @@ class Game : IGame
 
     void UpdateTitle(float dt)
     {
-        var s = sim ?? throw new Exception("no sim");
+        var s = sim;
         float before = titleTime % 2.6f;
         titleTime = titleTime + dt;
         float p = titleTime % 2.6f;
@@ -272,26 +210,24 @@ class Game : IGame
         Audio.MasterVolume(muted ? 0.0f : 0.7f);
         // 背景の和音は、死んでからもう一度始めるまで止める。
         if (screen == Screen.Title || screen == Screen.Play)
-            Sound.Loop("pad", "pad", screen == Screen.Title ? 0.45f : 0.28f);
-        if (screen == Screen.Play && sim is { } s && s.State == FrogState.Growing)
+            Sound.Loop("pad", screen == Screen.Title ? 0.45f : 0.28f);
+        if (screen == Screen.Play && sim.State == FrogState.Growing)
         {
-            float k = MathUtil.Saturate(s.Boot / s.SafeBoot());
-            Sound.Loop("hum", "hum", 0.22f + 0.25f * k, 0.8f + 1.4f * k);
+            float k = MathUtil.Saturate(sim.Boot / sim.SafeBoot());
+            Sound.Loop("hum", 0.22f + 0.25f * k, 0.8f + 1.4f * k);
         }
     }
 
     // 遊ぶボタン: マウス (タッチ) と、これらのキーのどれでも同じ 1 つのボタンとして扱う。
-    static readonly List<string> buttonKeys = ["space", "enter", "up", "z", "x", "w"];
+    static readonly List<Key> buttonKeys = [Key.Space, Key.Enter, Key.Up, Key.Z, Key.X, Key.W];
 
     bool Held()
     {
-        var s = step ?? throw new Exception("no step");
-        if (Input.MouseDown() || s.MousePressed())
+        if (Input.MouseDown() || step.MousePressed())
             return true;
         foreach (var k in buttonKeys)
         {
-            // TODO(tcs): a key is one of the enum Key now
-            if (Input.KeyDown(k) || s.KeyPressed(k))
+            if (Input.KeyDown(k) || step.KeyPressed(k))
                 return true;
         }
         return false;
@@ -301,26 +237,25 @@ class Game : IGame
     {
         if (Auto())
             return true;
-        var s = step ?? throw new Exception("no step");
-        if (s.MousePressed())
+        if (step.MousePressed())
             return true;
         foreach (var k in buttonKeys)
         {
-            // TODO(tcs): a key is one of the enum Key now
-            if (s.KeyPressed(k))
+            if (step.KeyPressed(k))
                 return true;
         }
         return false;
     }
 
-    bool Auto() => (botName != null && botName != "") || replayToggles != null;
+    bool Auto() => options.Bot != null || options.Replay != null;
 
     bool AutoHeld(Sim s)
     {
         if (bot is { } b)
             return b.Decide(s);
-        var r = replayToggles ?? throw new Exception("no replay toggles");
-        while (replayAt < r.Count && r[replayAt] == s.Tick + 1)
+        if (options.Replay is not { } replay)
+            return false;
+        while (replayAt < replay.Toggles.Count && replay.Toggles[replayAt] == s.Tick + 1)
         {
             replayHeld = !replayHeld;
             replayAt = replayAt + 1;
@@ -350,7 +285,7 @@ class Game : IGame
             freeze = freeze - Sim.Dt;
             return;
         }
-        var s = sim ?? throw new Exception("no sim");
+        var s = sim;
         bool held = Auto() ? AutoHeld(s) : Held();
         if (held != lastHeld)
         {
@@ -367,16 +302,15 @@ class Game : IGame
     {
         runSeed = seedCounter * 7919 + (int)(Sys.Seconds() * 1000.0f);
         seedCounter = seedCounter + 1;
-        if (replayToggles != null)
+        if (options.Replay is { } replay)
         {
-            runSeed = replaySeed;
+            runSeed = replay.Seed;
             replayAt = 0;
             replayHeld = false;
         }
-        if (botName is { } bn && bn != "")
-            bot = Bots.Make(bn, runSeed * 31 + 7);
-        var simNow = Sim.Make(runSeed, prm);
-        sim = simNow;
+        if (options.Bot is { } name)
+            bot = Bots.Make(name, runSeed * 31 + 7);
+        sim = Sim.Make(runSeed, sim.P);
         screen = Screen.Play;
         screenTime = 0.0f;
         freeze = 0.0f;
@@ -392,7 +326,7 @@ class Game : IGame
         Fx.Clear();
         Hud.Clear();
         Stage.ResetRun();
-        Stage.Snapshot(simNow);
+        Stage.Snapshot(sim);
         Stage.KillerId = -2;
         idleTime = 0.0f;
         hopped = false;
@@ -469,8 +403,8 @@ class Game : IGame
             Fx.Burst(W(s, e.X, 0.2f), Color.Hex(Models.Ink), 6, 4.0f, 0.14f, 0.3f);
             if (k >= 2)
             {
-                for (int i = 0; i < Confetti.Count; i++)
-                    Fx.Burst(W(s, e.X, 0.6f), Confetti[i], 2 + k, 7.0f + 1.2f * k, 0.16f + 0.02f * k, 1.2f);
+                for (int i = 0; i < confetti.Count; i++)
+                    Fx.Burst(W(s, e.X, 0.6f), confetti[i], 2 + k, 7.0f + 1.2f * k, 0.16f + 0.02f * k, 1.2f);
             }
             Fx.AddRing(W(s, e.X, 0.03f), 0.3f, 1.4f + 0.45f * k, new Color(1.0f, 1.0f, 1.0f, 0.8f), 0.35f + 0.05f * k, true);
             if (k >= 2)
@@ -547,9 +481,9 @@ class Game : IGame
         fallVel = new Vec3(0.0f, 9.0f, -5.5f);
         fallRot = 0.0f;
         hitAt = W(s, s.FX, s.FY + p.FrogR);
-        Stage.KillerId = e.A == DeathCause.Spikes.Number() ? -1 : e.B;
+        Stage.KillerId = s.Cause == DeathCause.Spikes ? -1 : e.B;
         Stage.Kick(0.85f, 1.25f);
-        if (e.A == DeathCause.Spikes.Number())
+        if (s.Cause == DeathCause.Spikes)
         {
             hitAt = W(s, s.FX, p.Ceiling);
             fallVel = new Vec3(0.0f, 0.0f, -5.5f);
@@ -557,7 +491,7 @@ class Game : IGame
         foreach (var sn in s.Snails)
         {
             if (sn.Id == e.B)
-                hitAt = W(s, (s.FX + sn.X) * 0.5f, e.A == DeathCause.Boots.Number() ? Math.Min(s.FY, p.SnailH * 0.5f) : (s.FY + p.FrogR + p.SnailH * 0.5f) * 0.5f);
+                hitAt = W(s, (s.FX + sn.X) * 0.5f, s.Cause == DeathCause.Boots ? Math.Min(s.FY, p.SnailH * 0.5f) : (s.FY + p.FrogR + p.SnailH * 0.5f) * 0.5f);
         }
         Fx.Shake(0.25f);
         Sound.ClearLater();
@@ -567,7 +501,7 @@ class Game : IGame
         {
             best = s.Score;
             if (bestLoaded && !Auto())
-                _ = Io.SaveText(BestPath, $"{best}");
+                Save(BestPath, $"{best}");
         }
         SaveRun(s);
     }
@@ -604,29 +538,36 @@ class Game : IGame
             best = Math.Max(best, v);
     }
 
+    static void Save(string path, string text)
+    {
+        if (Io.SaveText(path, text) is { } reason)
+            Console.WriteLine($"{path} に保存できない: {reason}");
+    }
+
     // 人のプレイを記録し、ボットの腕前を合わせるのに使う。
+    const string RunsPath = "save/tth/runs.txt";
+
     void SaveRun(Sim s)
     {
         if (Sys.IsWeb() || Auto())
             return;
-        var file = Io.LoadText("save/tth/runs.txt");
-        var text = file.Text;
+        var file = Io.LoadText(RunsPath);
         if (file.Status == IoStatus.Pending)
             return;
-        string line = $"rules={RulesVersion} seed={runSeed} ticks={s.Tick} score={s.Score} cause={s.Cause.Number()} toggles={toggles.Select(item => $"{item}").Join(",")}\n";
-        _ = Io.SaveText("save/tth/runs.txt", $"{text ?? ""}{line}");
+        string ticks = toggles.Select(tick => $"{tick}").Join(",");
+        string line = $"rules={RulesVersion} seed={runSeed} ticks={s.Tick} score={s.Score} cause={s.Cause.Code()} toggles={ticks}\n";
+        Save(RunsPath, $"{file.Text ?? ""}{line}");
     }
 
     void Draw(float dt)
     {
-        var s = sim ?? throw new Exception("no sim");
-        var r = Stage.R ?? throw new Exception("no r");
-        float dayT = screen == Screen.Title ? Day.TitleTime : s.Time;
-        // 開発用: TTH_DAYT=<秒> で一日の時刻を固定する (時刻ごとの絵を見る)。
-        if (Args.Value("dayt") is { } fixedDay && fixedDay != "")
-            dayT = fixedDay.ToFloatOrNull() ?? 0;
-        Stage.Configure(r, Day.At(dayT));
-        Stage.Alpha = screen == Screen.Play && freeze <= 0.0f ? (step ?? throw new Exception("no step")).Alpha() : 1.0f;
+        var s = sim;
+        var r = Stage.R;
+        float dayT = options.DayTime ?? (screen == Screen.Title ? Day.TitleTime : s.Time);
+        var day = Day.At(dayT);
+        Stage.Configure(r, day);
+        r.DebugView = options.DebugView;
+        Stage.Alpha = screen == Screen.Play && freeze <= 0.0f ? step.Alpha() : 1.0f;
         chromaPulse = Math.Max(0.0f, chromaPulse - dt * 0.08f);
         flashPulse = Math.Max(0.0f, flashPulse - dt * 1.5f);
         float shockK = screen == Screen.Dying && shock > 0.0f ? shock / ShockSec : 0.0f;
@@ -638,10 +579,10 @@ class Game : IGame
         float fx = Stage.Wx(s.P, s.FX);
         Cam.TitleK = EaseInOut(titleK);
         Cam.HitAt = hitAt;
-        r.Begin(Cam.Make(fx, s.FY));
-        Stage.DrawStatic(r, screen == Screen.Play ? s : null);
+        r.Begin(options.Camera ?? Cam.Make(fx, s.FY));
+        Stage.DrawStatic(r, day, screen == Screen.Play ? s : null);
         bool dying = screen == Screen.Dying || screen == Screen.Over;
-        Crowd.Draw(r, Stage.Paper(), fx, dying, Stage.Dim);
+        Crowd.Draw(r, Stage.Paper(day), fx, dying, Stage.Dim);
         if (screen != Screen.Title)
         {
             Stage.DrawSnails(r, s, freeze > 0.0f ? 0.0f : dt, freeze > 0.0f);
@@ -652,33 +593,31 @@ class Game : IGame
         Stage.DrawFrog(r, s, dying, fallPos, fallRot, gray);
         Fx.Draw(r);
         r.End();
-        var vp = r.ViewProj ?? Mat4.Identity;
-        // 開発用: TTH_NOHUD=1 で文字を描かない。TTH_COVER=1 で表紙のロゴを窓の大きさで描く (表紙の絵を撮る時)。
-        if (Args.Value("cover") != null)
+        if (options.Cover)
             DrawCover();
-        else if (Args.Value("nohud") == null)
-            DrawHud(s, vp);
+        else if (!options.NoHud)
+            DrawHud(s, r.ViewProj);
     }
 
     static float EaseInOut(float t) => t * t * (3.0f - 2.0f * t);
 
-    SpriteBatch? coverBatch = null;
+    SpriteBatch coverBatch = new SpriteBatch { Key = "tth/cover", LogicalW = 1, LogicalH = 1 };
 
     // 表紙: 窓の大きさの論理 px で、左にロゴと副題を描く。
     void DrawCover()
     {
         var (w, h) = Gfx.Size();
-        var cb = coverBatch ?? new SpriteBatch { Key = "tth/cover", LogicalW = w, LogicalH = h };
-        coverBatch = cb;
+        coverBatch.LogicalW = w;
+        coverBatch.LogicalH = h;
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, Load = GfxLoadAction.Load });
-        cb.Begin();
+        coverBatch.Begin();
         float s = h / 1000.0f;
         float cx = w * 0.3f;
-        float yBoots = Logo.Draw(cb, cx, 150.0f * s, 1.3f * s, 1.0f, 1.0f);
-        cb.Flush();
-        cb.Begin();
-        Logo.Line(cb, "HOLD TO GROW  /  RELEASE TO HOP", cx, yBoots + 90.0f * s, 52.0f * s, Color.Hex(Models.Ink));
-        cb.Flush();
+        float yBoots = Logo.Draw(coverBatch, cx, 150.0f * s, 1.3f * s, 1.0f, 1.0f);
+        coverBatch.Flush();
+        coverBatch.Begin();
+        Logo.Line(coverBatch, "HOLD TO GROW  /  RELEASE TO HOP", cx, yBoots + 90.0f * s, 52.0f * s, Color.Hex(Models.Ink));
+        coverBatch.Flush();
         Gfx.EndPass();
     }
 
@@ -690,9 +629,11 @@ class Game : IGame
         int right = 0;
         foreach (var w in s.Pending)
         {
-            // TODO(tcs): take left++ out of the expression
-            // TODO(tcs): take right++ out of the expression
-            int n = w.Edge < 0 ? left++ : right++;
+            int n = w.Edge < 0 ? left : right;
+            if (w.Edge < 0)
+                left++;
+            else
+                right++;
             if (Hud.Project(vp, W(s, w.Edge < 0 ? 0.0f : s.P.Width, 0.45f)) is not { } at)
                 continue;
             float k = 1.0f - MathUtil.Saturate(w.Timer / s.P.WarnSec);

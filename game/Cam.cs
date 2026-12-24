@@ -32,10 +32,8 @@ static class Cam
     // 寄りから全体へ引いている割合 (0 = 寄り、1 = 全体)。
     static float wide = 0;
 
-    static float Radians(float deg) => deg * Math.PI / 180.0f;
-
     // 全体の構えで写る高さ (遊ぶ面の奥行きの位置で測る)。
-    static float FullH() => 2.0f * FullDist * Math.Tan(Radians(FullFov * 0.5f));
+    static float FullH() => 2.0f * FullDist * Math.Tan(MathUtil.Radians(FullFov * 0.5f));
 
     // 寄りの構えで写る高さ。窓が縦長なら全体と同じになる。
     static float NearViewH()
@@ -48,10 +46,6 @@ static class Cam
     static float Openness(float viewH) => Math.Clamp((viewH - NearH) / (FullH() - NearH), 0.0f, 1.0f);
 
     static float BottomY(float viewH) => NearBottomY + (FullCenterY - FullH() * 0.5f - NearBottomY) * Openness(viewH);
-
-    // 開発用: TTH_CAM=ex,ey,ez,tx,ty,tz,fov でカメラを置き換える (モデルを寄って見る)。
-    static List<float>? devCam = null;
-    static bool devCamRead = false;
 
     static Vec3 RotY(Vec3 v, float a)
     {
@@ -77,37 +71,12 @@ static class Cam
 
     public static Camera Make(float frogX, float frogY)
     {
-        if (!devCamRead)
-        {
-            devCamRead = true;
-            if (Args.Value("cam") is { } env && env != "")
-            {
-                List<float> dc = [];
-                devCam = dc;
-                // TODO(tcs): this is no TinyC#: foreach over 
-                // TODO(tcs): 'x' is a number now: compare it with s.ByteAt(at) or s.CodeAt(at), or write "x"
-                foreach (var v in env.Split(','))
-                    dc.Add(v.ToFloatOrNull() ?? 0);
-            }
-        }
-        if (devCam is { } d)
-        {
-            return new Camera
-            {
-                Eye = new Vec3(d[0], d[1], d[2]),
-                Target = new Vec3(d[3], d[4], d[5]),
-                Fov = MathUtil.Radians(d[6]),
-                Near = 0.1f,
-                Far = 120.0f,
-            };
-        }
-
         // 遊ぶ時
         float lift = Math.Clamp((frogY - 3.0f) * 0.1f, 0.0f, 0.6f);
         float nearH = NearViewH();
         float viewH = nearH + (FullH() - nearH) * wide;
         float fov = NearFov + (FullFov - NearFov) * Openness(viewH);
-        float dist = viewH * 0.5f / Math.Tan(Radians(fov * 0.5f));
+        float dist = viewH * 0.5f / Math.Tan(MathUtil.Radians(fov * 0.5f));
         float centerY = BottomY(viewH) + viewH * 0.5f;
         float near = dist / FullDist;
         var eye = new Vec3(sway * near, centerY + 1.45f * near + lift, -dist);

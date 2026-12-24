@@ -2,13 +2,14 @@
 // 描画と入力の機器に触らないので、lub のゲームと dotnet のボット実行の両方が同じ規則で動く。
 // 時間は 60 Hz の固定 tick で進め、乱数も自前の xorshift32 なので、seed と入力の列が同じなら結果も同じになる。
 
-enum FrogState { Ground , Growing , Air , Dead  }
+enum FrogState { Ground, Growing, Air, Dead }
 
-enum DeathCause { None , Body , Boots , Spikes , Thorns  }
+enum DeathCause { None, Body, Boots, Spikes, Thorns }
 
-static class DeathCauseNumbers
+static class DeathCauses
 {
-    public static int Number(this DeathCause name) => name switch
+    // 人の記録 (runs.txt) とボットの出力に書く番号。
+    public static int Code(this DeathCause cause) => cause switch
     {
         DeathCause.None => 0,
         DeathCause.Body => 1,
@@ -18,10 +19,10 @@ static class DeathCauseNumbers
     };
 }
 
-enum SimEventKind { Launch , Land , Cross , Death , Warn , Spawn , Bounce , Level , Exit , Halt , Go , Stomp  }
+enum SimEventKind { Launch, Land, Cross, Death, Warn, Spawn, Bounce, Level, Exit, Halt, Go, Stomp }
 
 // A, B, X は種類ごとの値: Launch (段階, -, ブーツの長さ)、Land (越えた数, 段階, 得点)、Cross (かたつむりの id, 越えた数, x)、
-// Death (原因, かたつむりの id, x)、Warn / Spawn (端 -1 か 1, 色, -)、Level (段階, -, ブーツの長さ)、Exit / Halt / Go (かたつむりの id, -, x)、
+// Death (原因の番号, かたつむりの id, x)、Warn / Spawn (端 -1 か 1, 色, -)、Level (段階, -, ブーツの長さ)、Exit / Halt / Go (かたつむりの id, -, x)、
 // Stomp (かたつむりの id, 色, x)。
 record struct SimEvent(SimEventKind Kind, int A, int B, float X);
 
@@ -38,9 +39,7 @@ record struct Snail(
     // カエルから見た向き (-1 は左、1 は右)。空中で符号が変わったら越えたことになる。
     int Side);
 
-
 record struct PendingSpawn(int Edge, int Kind, float Timer);
-
 
 class SimParams
 {
@@ -257,11 +256,7 @@ class Sim
             Jumps = Jumps + 1;
             Crossed.Clear();
             for (int i = 0; i < Snails.Count; i++)
-            {
-                var s = Snails[i];
-                s = s with { Side = FX < s.X ? -1 : 1 };
-                Snails[i] = s;
-            }
+                Snails[i] = Snails[i] with { Side = FX < Snails[i].X ? -1 : 1 };
         }
         if (State == FrogState.Air)
         {
@@ -320,8 +315,8 @@ class Sim
                 s = s with { Timer = s.Timer - Dt };
                 if (s.Timer <= 0.0f)
                 {
-                    s = s with { Moving = !s.Moving };
-                    s = s with { Timer = s.Timer + (s.Moving ? k.Move : k.Stop) };
+                    bool moving = !s.Moving;
+                    s = s with { Moving = moving, Timer = s.Timer + (moving ? k.Move : k.Stop) };
                     Events.Add(new SimEvent(s.Moving ? SimEventKind.Go : SimEventKind.Halt, s.Id, 0, s.X));
                 }
             }
@@ -386,14 +381,11 @@ class Sim
             if (p.Timer <= 0.0f && Math.Abs(FX - edgeX) > P.SafeEdgeDist)
             {
                 var k = P.Kinds[p.Kind];
-                var s = new Snail(0, 0, 0, 0, false, 0, 0);
-                s = s with { Id = NextId };
+                float x = p.Edge < 0 ? -P.SnailHalfW : P.Width + P.SnailHalfW;
+                Snails.Add(new Snail(NextId, p.Kind, x, -p.Edge, true, k.Move, FX < x ? -1 : 1));
                 NextId = NextId + 1;
-                s = s with { Kind = p.Kind, X = p.Edge < 0 ? -P.SnailHalfW : P.Width + P.SnailHalfW, Dir = -p.Edge, Moving = true, Timer = k.Move };
-                s = s with { Side = FX < s.X ? -1 : 1 };
-                Snails.Add(s);
                 Pending.RemoveAt(i);
-                Events.Add(new SimEvent(SimEventKind.Spawn, p.Edge, p.Kind, s.X));
+                Events.Add(new SimEvent(SimEventKind.Spawn, p.Edge, p.Kind, x));
                 continue;
             }
             Pending[i] = p;
@@ -411,8 +403,7 @@ class Sim
                 Crossed.Add(s.Id);
                 Events.Add(new SimEvent(SimEventKind.Cross, s.Id, Crossed.Count, s.X));
             }
-            s = s with { Side = side };
-            Snails[i] = s;
+            Snails[i] = s with { Side = side };
         }
     }
 
@@ -486,7 +477,7 @@ class Sim
         State = FrogState.Dead;
         Cause = cause;
         KillerId = id;
-        Events.Add(new SimEvent(SimEventKind.Death, cause.Number(), id, FX));
+        Events.Add(new SimEvent(SimEventKind.Death, cause.Code(), id, FX));
     }
 
     // 今の高さで離したときの軌跡を、かたつむりを無視して先読みする (表示用)。

@@ -16,26 +16,29 @@ class SnailVis
 
 static class Stage
 {
-    public static R3d? R = null;
-    static bool built = false;
-    public static Mesh3d? FrogMesh = null;
-    public static Mesh3d? BootMesh = null;
-    static Mesh3d? cyclo = null;
-    static Mesh3d? plinth = null;
-    static Mesh3d? spikes = null;
-    static Mesh3d? wings = null;
+    public static readonly R3d R = new R3d { Key = "tth/r3d" };
+    static readonly Mesh3d frogMesh = new Mesh3d { Key = "tth/frog" };
+    static readonly Mesh3d bootMesh = new Mesh3d { Key = "tth/boot" };
+    static readonly Mesh3d cyclo = new Mesh3d { Key = "tth/cyclo" };
+    static readonly Mesh3d plinth = new Mesh3d { Key = "tth/plinth" };
+    static readonly Mesh3d spikes = new Mesh3d { Key = "tth/spikes" };
+    static readonly Mesh3d wings = new Mesh3d { Key = "tth/wings" };
     // 舞台 (ホリゾントと台) の半幅。どの縦横比の画面でも端が写らない広さにする。
     const float StageHalfW = 44.0f;
     // 袖の塔は x = ±WingInner から ±WingOuter まで。かたつむりは塔の足元の穴の中に現れ、そこから遊ぶ面へ出てくる。
     const float WingInner = 4.8f;
     const float WingOuter = 5.6f;
-    public static Mesh3d? ShardMesh = null;
-    public static Mesh3d? RingMesh = null;
-    public static Mesh3d? Ball = null;
-    static Mesh3d? cyl = null;
+    public static readonly Mesh3d ShardMesh = new Mesh3d { Key = "tth/shard" };
+    public static readonly Mesh3d RingMesh = new Mesh3d { Key = "tth/ring" };
+    static readonly Mesh3d ball = new Mesh3d { Key = "tth/ball" };
+    static readonly Mesh3d cyl = new Mesh3d { Key = "tth/cyl" };
     // 太陽と月の円 (大きく写るので角を細かくする)
-    static Mesh3d? disc = null;
-    static List<Mesh3d> snails = [];
+    static readonly Mesh3d disc = new Mesh3d { Key = "tth/disc" };
+    // 殻の色 (Models.ShellColors) ごとに 1 つ
+    static readonly List<Mesh3d> snails = [
+        new Mesh3d { Key = "tth/snail0" }, new Mesh3d { Key = "tth/snail1" }, new Mesh3d { Key = "tth/snail2" },
+        new Mesh3d { Key = "tth/snail3" }, new Mesh3d { Key = "tth/snail4" },
+    ];
     static Dictionary<int, SnailVis> vis = [];
     static List<float> path = [];
 
@@ -85,63 +88,26 @@ static class Stage
     public static float Half(SimParams p) => p.Width * 0.5f;
     public static float Wx(SimParams p, float x) => x - p.Width * 0.5f;
 
+    // メッシュを作る。起動した時と、コードを書き換えた時に呼ぶ。
     public static void Build()
     {
-        if (built)
-            return;
-        R = new R3d { Key = "tth/r3d" };
-        var frogMesh = new Mesh3d { Key = "tth/frog" };
-        FrogMesh = frogMesh;
         frogMesh.SetSdf(Models.Frog(), 64);
-        var bootMesh = new Mesh3d { Key = "tth/boot" };
-        BootMesh = bootMesh;
         bootMesh.SetSdf(Models.Boot(), 40);
-        snails.Clear();
-        for (int k = 0; k < Models.ShellColors.Count; k++)
-        {
-            var m = new Mesh3d { Key = $"tth/snail{k}" };
-            m.SetSdf(Models.Snail(k), 64);
-            snails.Add(m);
-        }
-        var p = new Mesh3d { Key = "tth/plinth" };
-        plinth = p;
+        for (int k = 0; k < snails.Count; k++)
+            snails[k].SetSdf(Models.Snail(k), 64);
         var pb = new MeshBuilder { };
         pb.Box(new Vec3(-StageHalfW, -6.0f, -2.6f), new Vec3(StageHalfW, -0.35f, 7.0f), MeshBuilder.Rgb(Models.Ink), 0.0f, 0.7f);
-        p.SetData(pb.Build());
-        var c = new Mesh3d { Key = "tth/cyclo" };
-        cyclo = c;
-        c.SetData(Meshes.Cyclorama(StageHalfW, -2.6f, 3.0f, 4.5f, 40.0f));
+        plinth.SetData(pb.Build());
+        cyclo.SetData(Meshes.Cyclorama(StageHalfW, -2.6f, 3.0f, 4.5f, 40.0f));
         // 梁は塔の上に載り、トゲは塔の間にだけ並ぶ
-        var s = new Mesh3d { Key = "tth/spikes" };
-        spikes = s;
-        s.SetData(Meshes.SpikeRow(WingOuter, WingInner, 10.25f, 0.42f, 0.38f, 0.5f));
-        var w = new Mesh3d { Key = "tth/wings" };
-        wings = w;
-        w.SetData(Meshes.Wings(WingInner, WingOuter, 0.95f, 10.67f, 0.62f, 1.25f));
+        spikes.SetData(Meshes.SpikeRow(WingOuter, WingInner, 10.25f, 0.42f, 0.38f, 0.5f));
+        wings.SetData(Meshes.Wings(WingInner, WingOuter, 0.95f, 10.67f, 0.62f, 1.25f));
         Crowd.Build();
-        var shardMesh = new Mesh3d { Key = "tth/shard" };
-        ShardMesh = shardMesh;
-        shardMesh.SetData(Meshes.Shard());
-        var ringMesh = new Mesh3d { Key = "tth/ring" };
-        RingMesh = ringMesh;
-        ringMesh.SetSdf(Sdf.Torus(1.0f, 0.06f).Paint(Color.Hex(0xFFFFFF)), 72);
-        var ball = new Mesh3d { Key = "tth/ball" };
-        Ball = ball;
+        ShardMesh.SetData(Meshes.Shard());
+        RingMesh.SetSdf(Sdf.Torus(1.0f, 0.06f).Paint(Color.Hex(0xFFFFFF)), 72);
         ball.SetParts([Shapes.Sphere(Vec3.Zero, 1, Color.White, 10, 16)]);
-        var cylNow = new Mesh3d { Key = "tth/cyl" };
-        cyl = cylNow;
-        cylNow.SetParts([Shapes.Cylinder(Vec3.Zero, 1, 1, Color.White, 20)]);
-        var d = new Mesh3d { Key = "tth/disc" };
-        disc = d;
-        d.SetParts([Shapes.Cylinder(Vec3.Zero, 1, 1, Color.White, 72)]);
-        built = true;
-    }
-
-    // コードを書き換えた時にメッシュを作り直す。
-    public static void Invalidate()
-    {
-        built = false;
-        Crowd.Invalidate();
+        cyl.SetParts([Shapes.Cylinder(Vec3.Zero, 1, 1, Color.White, 20)]);
+        disc.SetParts([Shapes.Cylinder(Vec3.Zero, 1, 1, Color.White, 72)]);
     }
 
     public static void ResetRun()
@@ -181,17 +147,13 @@ static class Stage
         BootPop = BootPop + dt;
     }
 
-    // 今の時刻の様子 (DrawStatic がホリゾントと太陽に使う)。
-    static DayKey day = Day.At(Day.TitleTime);
-
     static Color C(Vec3 v) => new Color(v.X, v.Y, v.Z);
 
-    // 今の時刻の紙の色。舞台と同じ紙でできた物 (塔、客席、観客) に掛ける。
-    public static Color Paper() => C(day.Paper);
+    // その時刻の紙の色。舞台と同じ紙でできた物 (塔、客席、観客) に掛ける。
+    public static Color Paper(DayKey day) => C(day.Paper);
 
     public static void Configure(R3d r, DayKey d)
     {
-        day = d;
         var paper = MeshBuilder.Rgb(Meshes.Paper) * d.Paper;
         r.Background = C(paper);
         // 光は手前の上から当て、影は奥へ落とす。向きと色は時刻で変わる。
@@ -218,17 +180,14 @@ static class Stage
         r.Contrast = 1.0f;
         r.Vignette = 0.22f;
         r.Fog = new Renderer3dFog { Color = C(paper), Density = 0.0025f };
-        r.Outline = null;
-        // 開発用: TTH_DEBUG=ao / bloom / hdr で中間の絵を見る。
-        r.DebugView = Args.Value("debug");
     }
 
-    public static void DrawStatic(R3d r, Sim? sOrNull)
+    public static void DrawStatic(R3d r, DayKey day, Sim? sOrNull)
     {
-        r.Draw(cyclo, Mat4.Identity, new Draw3dOptions { Tint = Paper() });
+        r.Draw(cyclo, Mat4.Identity, new Draw3dOptions { Tint = Paper(day) });
         r.Draw(plinth, Mat4.Identity);
         // 塔は影を落とさない。低い光の時に、遊ぶ面を横切る長い影になるため。
-        r.DrawNoShadow(wings, Mat4.Identity, new Draw3dOptions { Tint = Paper() });
+        r.DrawNoShadow(wings, Mat4.Identity, new Draw3dOptions { Tint = Paper(day) });
         // 奥の壁の太陽 (青い時間は月)。光の輪を重ねてにじませる。影は落とさない。
         if (day.SunSize > 0.01f)
         {
@@ -251,14 +210,8 @@ static class Stage
 
     static SnailVis VisOf(int id)
     {
-        var vOrNull = vis.GetOrNull(id);
-        if (vOrNull == null)
-        {
-            var vNow = new SnailVis { };
-            vOrNull = vNow;
-            vis[id] = vNow;
-        }
-        var v = vOrNull ?? throw new Exception("no v");
+        var v = vis.GetOrNull(id) ?? new SnailVis { };
+        vis[id] = v;
         return v;
     }
 
@@ -266,17 +219,11 @@ static class Stage
     {
         var p = s.P;
         // 消えたかたつむりの見た目の状態を捨てる
-        List<int> alive = [];
-        foreach (var sn in s.Snails)
-            alive.Add(sn.Id);
-        List<int> drop = [];
-        foreach (var id in vis.Pairs().Select(pair => pair.Key))
+        foreach (var (id, _) in vis.Pairs())
         {
-            if (!alive.Contains(id))
-                drop.Add(id);
+            if (!s.Snails.Any(sn => sn.Id == id))
+                vis.Remove(id);
         }
-        foreach (var id in drop)
-            vis.Remove(id);
 
         foreach (var sn in s.Snails)
         {
@@ -306,19 +253,7 @@ static class Stage
             var mesh = snails[sn.Kind];
             float stop = v.Stop;
             float phase = v.Phase;
-            // TODO(tcs): the function takes the bone: bone => …, with bone.Name and bone.Pivot
-            // TODO(tcs): a lambda is one expression: a loop, or data that is given back
-            var bones = Bones.Pack(mesh.Data, (name, x, y, z) =>
-            {
-                if (name == "head")
-                    return Bones.PivotRot(new Vec3(x, y, z), Mat4.RotateZ(0.08f * Math.Sin(phase * 0.5f) - 0.35f * stop)
-                        * Mat4.Scale(new Vec3(1.0f, 1.0f - 0.35f * stop, 1.0f)));
-                if (name == "tail")
-                    return Bones.PivotRot(new Vec3(x, y, z), Mat4.RotateZ(0.06f * Math.Sin(phase + 1.2f)));
-                if (name == "shell")
-                    return Bones.PivotRot(new Vec3(x, y, z), Mat4.RotateZ(0.05f * Math.Sin(phase + 2.0f) + 0.08f * stop));
-                return null;
-            });
+            var bones = Bones.Pack(mesh.Data, bone => SnailPose(bone, phase, stop));
             var tint = new Color(1.0f + 3.0f * v.Glow, 1.0f + 0.4f * v.Glow, 1.0f + 0.4f * v.Glow);
             if (Dim > 0.0f)
             {
@@ -347,7 +282,7 @@ static class Stage
 
             // 越えた印
             if (s.State == FrogState.Air && s.Crossed.Contains(sn.Id))
-                r.Draw(Ball, Mat4.Translate(new Vec3(wx, 1.15f, lz)) * Mat4.Scale(Vec3.Splat(0.09f)),
+                r.Draw(ball, Mat4.Translate(new Vec3(wx, 1.15f, lz)) * Mat4.Scale(Vec3.Splat(0.09f)),
                     new Draw3dOptions { Tint = new Color(4.0f, 3.0f, 0.8f), Blend = Blends.Alpha });
             // 止まっている残り時間の点
             if (!sn.Moving && Sim.Stops(kind))
@@ -358,12 +293,31 @@ static class Stage
                 {
                     float px = wx + (i - (pips - 1) * 0.5f) * 0.14f;
                     float rad = i < left ? 0.05f : 0.025f;
-                    r.Draw(Ball, Mat4.Translate(new Vec3(px, 1.0f, lz)) * Mat4.Scale(Vec3.Splat(rad)),
+                    r.Draw(ball, Mat4.Translate(new Vec3(px, 1.0f, lz)) * Mat4.Scale(Vec3.Splat(rad)),
                         new Draw3dOptions { Tint = Color.Hex(Models.Ink), Blend = Blends.Alpha });
                 }
             }
         }
     }
+
+    // かたつむりの骨の姿勢。phase は這う動きの位相、stop は止まって縮んでいる割合 (0..1)。
+    static Mat4? SnailPose(SdfBone bone, float phase, float stop) => bone.Name switch
+    {
+        "head" => Bones.PivotRot(bone.Pivot, Mat4.RotateZ(0.08f * Math.Sin(phase * 0.5f) - 0.35f * stop)
+            * Mat4.Scale(new Vec3(1.0f, 1.0f - 0.35f * stop, 1.0f))),
+        "tail" => Bones.PivotRot(bone.Pivot, Mat4.RotateZ(0.06f * Math.Sin(phase + 1.2f))),
+        "shell" => Bones.PivotRot(bone.Pivot, Mat4.RotateZ(0.05f * Math.Sin(phase + 2.0f) + 0.08f * stop)),
+        _ => null,
+    };
+
+    // カエルの骨の姿勢。eyes は目の開き (1 で普通)、legs は脚の縮み (0..)。
+    static Mat4? FrogPose(SdfBone bone, float eyes, float legs) => bone.Name switch
+    {
+        "eye_l" or "eye_r" => Bones.PivotRot(bone.Pivot, Mat4.Scale(new Vec3(1.0f, eyes, 1.0f))),
+        "leg_l" or "leg_r" => Bones.PivotRot(bone.Pivot,
+            Mat4.RotateZ(0.9f * legs) * Mat4.Translate(new Vec3(-0.08f * legs, -0.05f * legs, 0.0f))),
+        _ => null,
+    };
 
     // カエルとブーツ。fall が true の間は、死んで落ちていく姿を (fx, fy, fz, rot) で描く。
     public static void DrawFrog(R3d r, Sim s, bool fall, Vec3 fallPos, float fallRot, float gray)
@@ -396,25 +350,9 @@ static class Stage
         }
         var model = Mat4.Translate(new Vec3(x, y, z)) * Mat4.RotateY(ry) * Mat4.RotateZ(rz)
             * Mat4.Scale(new Vec3(SquashX, SquashY, 1.0f / Math.Max(0.6f, (SquashX + SquashY) * 0.5f)));
-        float bl = blink > 0.0f ? 0.15f : 1.0f;
-        if (fall)
-            bl = 0.15f;
         // 死んだ瞬間は目を見開いて固まる
-        if (Shocked)
-            bl = 1.5f;
-        float legRot = legs;
-        var frogMesh = FrogMesh ?? throw new Exception("no frog mesh");
-        // TODO(tcs): the function takes the bone: bone => …, with bone.Name and bone.Pivot
-        // TODO(tcs): a lambda is one expression: a loop, or data that is given back
-        var bones = Bones.Pack(frogMesh.Data, (name, bx, by, bz) =>
-        {
-            if (name == "eye_l" || name == "eye_r")
-                return Bones.PivotRot(new Vec3(bx, by, bz), Mat4.Scale(new Vec3(1.0f, bl, 1.0f)));
-            if (name == "leg_l" || name == "leg_r")
-                return Bones.PivotRot(new Vec3(bx, by, bz),
-                    Mat4.RotateZ(0.9f * legRot) * Mat4.Translate(new Vec3(-0.08f * legRot, -0.05f * legRot, 0.0f)));
-            return null;
-        });
+        float eyes = Shocked ? 1.5f : fall || blink > 0.0f ? 0.15f : 1.0f;
+        var bones = Bones.Pack(frogMesh.Data, bone => FrogPose(bone, eyes, legs));
         var tint = new Color(1.0f - 0.55f * gray, 1.0f - 0.35f * gray, 1.0f - 0.55f * gray);
         if (AirHold && !fall)
         {
@@ -444,7 +382,7 @@ static class Stage
             float z = side * 0.22f;
             float bx = x - (side < 0 ? 0.02f : 0.16f) * face;
             float fs = 2.0f * pop;
-            r.Draw(BootMesh, Mat4.Translate(new Vec3(bx, 0.0f, z)) * Mat4.RotateY(ry) * Mat4.Scale(new Vec3(fs, fs, fs)));
+            r.Draw(bootMesh, Mat4.Translate(new Vec3(bx, 0.0f, z)) * Mat4.RotateY(ry) * Mat4.Scale(new Vec3(fs, fs, fs)));
             float y0 = 0.6f;
             float top = boot - 0.02f;
             for (int k = 0; k < s.P.Levels; k++)
@@ -484,7 +422,7 @@ static class Stage
         int n = path.Count / 2;
         for (int i = 3; i < n - 1; i += 4)
         {
-            r.Draw(Ball, Mat4.Translate(new Vec3(Wx(p, path[i * 2]), path[i * 2 + 1] + 0.35f, 0.0f)) * Mat4.Scale(Vec3.Splat(0.055f)),
+            r.Draw(ball, Mat4.Translate(new Vec3(Wx(p, path[i * 2]), path[i * 2 + 1] + 0.35f, 0.0f)) * Mat4.Scale(Vec3.Splat(0.055f)),
                 new Draw3dOptions { Tint = Color.Hex(Models.Ink), Blend = Blends.Alpha });
         }
         if (n > 0)

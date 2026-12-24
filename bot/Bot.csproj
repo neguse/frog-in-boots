@@ -2,13 +2,13 @@
   <!-- ゲームと同じ Sim と Bots を dotnet で動かし、多数の seed でボットを走らせて集計する。 -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
-    <LangVersion>14</LangVersion>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>disable</ImplicitUsings>
+    <TargetFramework>net11.0</TargetFramework>
     <Optimize>true</Optimize>
     <ServerGarbageCollection>true</ServerGarbageCollection>
+    <!-- ゲームと同じ lub の kit。TinyC# の標準ライブラリをここから取る。 -->
+    <LubRoot Condition="'$(LubRoot)' == ''">$(MSBuildThisFileDirectory)../.kit/lub</LubRoot>
   </PropertyGroup>
+  <Import Project="$(LubRoot)/src/tcs-system/tcs-system.props" />
   <ItemGroup>
     <Compile Include="../game/Sim.cs" Link="game/Sim.cs" />
     <Compile Include="../game/Bots.cs" Link="game/Bots.cs" />

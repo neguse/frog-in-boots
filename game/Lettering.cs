@@ -1,290 +1,159 @@
-// lubx の Text を写し、横と縦を別の倍率で描く DrawStretch を足したもの (ロゴの、縦に伸びる文字に使う)。
-// atlas の枠 (TextGlyph / TextPage) は lubx のものをそのまま使う。
+// lubx の Text の写しに、横と縦を別の倍率で描く DrawStretch と、文字の横の帯だけを描く DrawSlice を足したもの。
+// ロゴの縦に伸びる文字と、その上に重ねるベルトや折り返しに使う。
+// 文字の画像を並べる枠 (TextGlyph と TextPage) は、lubx のものをそのまま使う。
 
-using System;
-using System.Collections.Generic;
 using Lub;
 using Lubx;
 
-public class Lettering
+class Lettering
 {
-    /// <summary>1em のピクセル数 (コンストラクタ指定)。
-    /// </summary>
-    public float Px;
+    // 資源の key の始まり。
+    public required string Key;
+    // font の file。
+    public required string Path;
+    // 1 em の px。
+    public required float Px;
+    // 文字の画像を置く広さ。一辺の px。足りないと、入らない文字は描かない。
+    public required int AtlasSize;
 
-    /// <summary>ベースラインから上端まで (px、正)。
-    /// 読み取り専用。
-    /// </summary>
-    public float Ascent;
+    // 文字を足すたびに 1 枚を GPU に送り直すので、1 枚はこれより大きくしない。
+    const int MaxPageSize = 256;
+    List<TextPage> pages = [];
+    // font に無い文字と、置く所の無かった文字は null。
+    Dictionary<int, TextGlyph?> glyphs = [];
+    // 続いた 2 文字の間の詰め (em)。
+    Dictionary<TextPair, float> kerns = [];
+    // 上の 3 つを作った font の版。
+    int version = 0;
 
-    /// <summary>ベースラインから下端まで (px、負)。
-    /// 読み取り専用。
-    /// </summary>
-    public float Descent;
-
-    /// <summary>行送り (px)。
-    /// 読み取り専用。
-    /// </summary>
-    public float LineHeight;
-
-    private string ttfPath;
-    private string key;
-    // atlas は一辺 PageSize までの page に分ける (glyph を足したときの upload を page 1 枚分にする)
-    private const int PageSize = 256;
-    private int pageSize;
-    private int maxPages;
-    private List<TextPage> pages = new List<TextPage>();
-    private Dictionary<int, TextGlyph> glyphs =
-        new Dictionary<int, TextGlyph>();
-    private Dictionary<int, bool> missing = new Dictionary<int, bool>();
-
-    /// <summary>ttfPath は Io.LoadBytes で読める font file の path (呼び出しの時点で ready であること)。
-    /// atlasSize 省略で 256。
-    /// </summary>
-    public Lettering(string key, string ttfPath, float px, int? atlasSize = null)
+    // 1 行の幅 (px)。
+    public float Width(string s, float scale)
     {
-        this.ttfPath = ttfPath;
-        this.key = key;
-        this.Px = px;
-        int size = atlasSize ?? 256;
-        // atlasSize 四方と同じだけの glyph を、一辺 PageSize までの page に分けて持つ
-        pageSize = Math.Min(size, PageSize);
-        maxPages = (size / pageSize) * (size / pageSize);
-        var m = Font.Metrics(Ttf());
-        Ascent = m.Ascent * px;
-        Descent = m.Descent * px;
-        LineHeight = (m.Ascent - m.Descent + m.LineGap) * px;
-        pages.Add(new TextPage(key, pageSize));
-    }
-
-    // font の byte 列は frame 有効の view なので、使うたびに cache から引く
-    private Bytes Ttf()
-    {
-        Io.LoadBytes(ttfPath, out var b, out _, out _, out _);
-        return b!;
-    }
-
-    // 前の文字 → 次の文字 → kerning (font の単位)。glyph と同じく初めて出た組だけ font から引く
-    // (font の data は frame 有効の view なので持てず、引くたびに読み直すと確保になる)
-    private readonly Dictionary<int, Dictionary<int, float>> kerns = new Dictionary<int, Dictionary<int, float>>();
-
-    private float Kern(int prev, int cp)
-    {
-        if (!kerns.TryGetValue(prev, out var row))
-        {
-            row = new Dictionary<int, float>();
-            kerns[prev] = row;
-        }
-        if (!row.TryGetValue(cp, out var k))
-        {
-            k = Font.Kern(Ttf(), prev, cp);
-            row[cp] = k;
-        }
-        return k;
-    }
-
-    private TextGlyph? EnsureGlyph(int cp)
-    {
-        if (glyphs.TryGetValue(cp, out var cached))
-            return cached;
-        if (missing.ContainsKey(cp))
-            return null;
-        var gb = Font.Glyph(Ttf(), cp, Px);
-        if (gb == null)
-        {
-            missing[cp] = true;
-            return null;
-        }
-        int u = 0;
-        int v = 0;
-        var page = pages[pages.Count - 1];
-        if (gb.Bytes != null && gb.W > 0 && gb.H > 0)
-        {
-            if (page.PenX + gb.W + 1 > pageSize)
-            {
-                page.PenX = 1;
-                page.PenY += page.RowH + 1;
-                page.RowH = 0;
-            }
-            if (page.PenY + gb.H + 1 > pageSize)
-            {
-                if (pages.Count >= maxPages || gb.W + 2 > pageSize || gb.H + 2 > pageSize)
-                {
-                    Console.WriteLine(
-                        "lubx.Text: atlas full, glyph dropped: " + cp);
-                    missing[cp] = true;
-                    return null;
-                }
-                page = new TextPage(key + "_" + pages.Count, pageSize);
-                pages.Add(page);
-            }
-            u = page.PenX;
-            v = page.PenY;
-            int src = 0;
-            for (int row = 0; row < gb.H; row++)
-            {
-                int dst = ((v + row) * pageSize + u) * 4;
-                for (int i = 0; i < gb.W; i++)
-                {
-                    int a = gb.Bytes!.Get(src);
-                    src++;
-                    page.Pixels[dst] = 255;
-                    page.Pixels[dst + 1] = 255;
-                    page.Pixels[dst + 2] = 255;
-                    page.Pixels[dst + 3] = a;
-                    dst += 4;
-                }
-            }
-            page.PenX += gb.W + 1;
-            if (gb.H > page.RowH)
-                page.RowH = gb.H;
-            page.Atlas.UpdatePixels(page.Pixels);
-        }
-        var g = new TextGlyph
-        {
-            U = u,
-            V = v,
-            W = gb.W,
-            H = gb.H,
-            Xoff = gb.Xoff,
-            Yoff = gb.Yoff,
-            Advance = gb.Advance,
-            Src = new Rect(u, v, gb.W, gb.H),
-            Page = pages.Count - 1,
-        };
-        glyphs[cp] = g;
-        return g;
-    }
-
-    /// <summary>1行の描画幅 (px)。
-    /// scale 省略で 1.0。
-    /// </summary>
-    public float Width(string s, float? scale = null)
-    {
-        var sum = 0.0f;
-        var prev = -1;
-        foreach (var r in s.EnumerateRunes())
-        {
-            var cp = r.Value;
-            var g = EnsureGlyph(cp);
-            if (g == null)
-                continue;
-            if (prev >= 0)
-                sum += Kern(prev, cp) * Px;
-            sum += g.Advance;
-            prev = cp;
-        }
-        return sum * (scale ?? 1.0f);
-    }
-
-    /// <summary>1行描く。
-    /// (x, y) はベースライン左端 (論理 px、左上原点)。
-    /// scale 省略で 1.0。
-    /// </summary>
-    public void Draw(SpriteBatch batch, string s, float x, float y,
-        Color? tint = null, float? scale = null)
-    {
-        float sc = scale ?? 1.0f;
-        var pen = x;
-        var prev = -1;
-        foreach (var r in s.EnumerateRunes())
-        {
-            var cp = r.Value;
-            var g = EnsureGlyph(cp);
-            if (g == null)
-                continue;
-            if (prev >= 0)
-                pen += Kern(prev, cp) * Px * sc;
-            if (g.W > 0)
-                batch.Quad(pages[g.Page].Atlas, g.Src,
-                    pen + g.Xoff * sc, y + g.Yoff * sc, g.W * sc, g.H * sc,
-                    tint);
-            pen += g.Advance * sc;
-            prev = cp;
-        }
-    }
-
-    /// <summary>横を sx 倍、縦を sy 倍にして 1 行描く。
-    /// (x, y) はベースライン左端 (論理 px、左上原点)。縦に伸ばすと、ベースラインから上へ伸びる。
-    /// </summary>
-    public void DrawStretch(SpriteBatch batch, string s, float x, float y, float sx, float sy, Color? tint = null)
-    {
-        var pen = x;
-        var prev = -1;
-        foreach (var r in s.EnumerateRunes())
-        {
-            var cp = r.Value;
-            var g = EnsureGlyph(cp);
-            if (g == null)
-                continue;
-            if (prev >= 0)
-                pen += Kern(prev, cp) * Px * sx;
-            if (g.W > 0)
-                batch.Quad(pages[g.Page].Atlas, g.Src,
-                    pen + g.Xoff * sx, y + g.Yoff * sy, g.W * sx, g.H * sy, tint);
-            pen += g.Advance * sx;
-            prev = cp;
-        }
-    }
-
-    /// <summary>DrawStretch と同じ位置に、各文字の画像の縦の帯 (上端を 0、下端を 1 とした v0..v1) だけを描く。
-    /// 文字の線の上にだけ色の帯を重ねる (ロゴの、長靴のベルトや折り返し)。
-    /// </summary>
-    public void DrawSlice(SpriteBatch batch, string s, float x, float y, float sx, float sy, float v0, float v1, Color? tint = null)
-    {
-        var pen = x;
-        var prev = -1;
-        foreach (var r in s.EnumerateRunes())
-        {
-            var cp = r.Value;
-            var g = EnsureGlyph(cp);
-            if (g == null)
-                continue;
-            if (prev >= 0)
-                pen += Kern(prev, cp) * Px * sx;
-            if (g.W > 0 && g.H > 0)
-            {
-                // atlas の中は整数の行で切る
-                int r0 = (int)Math.Round(g.H * v0);
-                int r1 = Math.Max(r0 + 1, (int)Math.Round(g.H * v1));
-                batch.Quad(pages[g.Page].Atlas, new Rect(g.Src.X, g.Src.Y + r0, g.W, r1 - r0),
-                    pen + g.Xoff * sx, y + (g.Yoff + r0) * sy, g.W * sx, (r1 - r0) * sy, tint);
-            }
-            pen += g.Advance * sx;
-            prev = cp;
-        }
-    }
-
-    /// <summary>codepoint 1 文字を、kerning を足さずに描く。
-    /// (x, y) はベースライン左端 (論理 px、左上原点)。
-    /// 返り値は送り幅 (px)。font に無い文字は描かずに 0。
-    /// 文字を自分で並べる呼び出し側 (等幅の桁など) が、文字列の分解を省くための口。
-    /// </summary>
-    public float DrawGlyph(SpriteBatch batch, int cp, float x, float y,
-        Color? tint = null)
-    {
-        var g = EnsureGlyph(cp);
-        if (g == null)
+        if (Load() is not { } font)
             return 0;
-        if (g.W > 0)
-            batch.Quad(pages[g.Page].Atlas, g.Src, x + g.Xoff, y + g.Yoff, g.W, g.H, tint);
-        return g.Advance;
+        float width = 0;
+        int? before = null;
+        for (int at = 0; at < s.ByteCount(); at = s.NextAt(at))
+        {
+            int cp = s.CodeAt(at);
+            if (Find(font, cp) is not { } glyph)
+                continue;
+            width += Kern(font, before, cp);
+            width += glyph.Advance;
+            before = cp;
+        }
+        return width * scale;
     }
 
-    /// <summary>atlas の page の texture を宣言し直す。
-    /// lub は宣言の途切れた texture を捨てるので、描かない frame が続いても次に描くときに upload し直さないよう、毎 frame 呼ぶ。
-    /// </summary>
+    // 横を sx 倍、縦を sy 倍にして 1 行描く。(x, y) はベースラインの左端。縦に伸ばすと、ベースラインから上へ伸びる。
+    public void DrawStretch(SpriteBatch batch, string s, float x, float y, float sx, float sy, Color tint)
+    {
+        foreach (var placed in Place(s, x, sx))
+        {
+            var glyph = placed.Glyph;
+            var src = glyph.Src;
+            batch.Quad(glyph.Page.Atlas, src, placed.Pen + glyph.OffsetX * sx, y + glyph.OffsetY * sy, src.W * sx, src.H * sy, tint);
+        }
+    }
+
+    // DrawStretch と同じ位置に、各文字の画像の横の帯 (上端を 0、下端を 1 とした v0..v1) だけを描く。
+    public void DrawSlice(SpriteBatch batch, string s, float x, float y, float sx, float sy, float v0, float v1, Color tint)
+    {
+        foreach (var placed in Place(s, x, sx))
+        {
+            var glyph = placed.Glyph;
+            var src = glyph.Src;
+            // 画像の中は整数の行で切る
+            int r0 = (int)Math.Round(src.H * v0);
+            int r1 = Math.Max(r0 + 1, (int)Math.Round(src.H * v1));
+            batch.Quad(glyph.Page.Atlas, new Rect(src.X, src.Y + r0, src.W, r1 - r0),
+                placed.Pen + glyph.OffsetX * sx, y + (glyph.OffsetY + r0) * sy, src.W * sx, (r1 - r0) * sy, tint);
+        }
+    }
+
+    // 描かない frame が続いても、次に描く時に GPU に送り直さないように、毎 frame 呼ぶ。
     public void Ensure()
     {
-        foreach (var p in pages)
-            p.Atlas.Ensure();
+        foreach (var page in pages)
+            page.Atlas.Ensure();
     }
 
-    /// <summary>codepoint 1 文字の送り幅 (px)。font に無い文字は 0。
-    /// </summary>
-    public float GlyphAdvance(int cp)
+    // 画像のある文字と、そのペンの位置。sx は横の倍率。
+    List<PlacedGlyph> Place(string s, float x, float sx)
     {
-        var g = EnsureGlyph(cp);
-        return g == null ? 0 : g.Advance;
+        List<PlacedGlyph> placed = [];
+        if (Load() is not { } font)
+            return placed;
+        float pen = x;
+        int? before = null;
+        for (int at = 0; at < s.ByteCount(); at = s.NextAt(at))
+        {
+            int cp = s.CodeAt(at);
+            if (Find(font, cp) is not { } glyph)
+                continue;
+            pen += Kern(font, before, cp) * sx;
+            if (glyph.Src.W > 0)
+                placed.Add(new PlacedGlyph(glyph, pen));
+            pen += glyph.Advance * sx;
+            before = cp;
+        }
+        return placed;
+    }
+
+    // font の中身。その frame の間だけ使える。
+    Bytes? Load()
+    {
+        var file = Io.LoadBytes(Path);
+        if (file.Data != null && file.Version != version)
+        {
+            version = file.Version;
+            glyphs = [];
+            kerns = [];
+            pages = [TextPage.Make(Key, Math.Min(AtlasSize, MaxPageSize))];
+        }
+        Assets.Tell(Path, file.Error);
+        return file.Data;
+    }
+
+    float Kern(Bytes font, int? before, int cp)
+    {
+        if (before is not { } left)
+            return 0;
+        var pair = new TextPair(left, cp);
+        float kern = kerns.GetOrNull(pair) ?? Font.Kern(font, left, cp);
+        kerns[pair] = kern;
+        return kern * Px;
+    }
+
+    TextGlyph? Find(Bytes font, int cp)
+    {
+        if (!glyphs.ContainsKey(cp))
+            glyphs[cp] = Render(font, cp);
+        return glyphs[cp];
+    }
+
+    TextGlyph? Render(Bytes font, int cp)
+    {
+        if (Font.Glyph(font, cp, Px) is not { } image)
+            return null;
+        var page = pages[pages.Count - 1];
+        var src = page.Add(image);
+        int perSide = AtlasSize / page.Size;
+        if (src == null && pages.Count < perSide * perSide)
+        {
+            page = TextPage.Make($"{Key}_{pages.Count}", page.Size);
+            src = page.Add(image);
+            if (src != null)
+                pages.Add(page);
+        }
+        if (src is not { } place)
+        {
+            Console.WriteLine($"Lettering: atlas full, glyph dropped: {cp}");
+            return null;
+        }
+        return new TextGlyph { Page = page, Src = place, OffsetX = image.OffsetX, OffsetY = image.OffsetY, Advance = image.Advance };
     }
 }
+
+// 1 行の中の 1 文字と、その左端 (ペン) の x。
+record struct PlacedGlyph(TextGlyph Glyph, float Pen);

@@ -1,7 +1,7 @@
 # ボットの回を再生して見せ場を録画する (itch.io のページの動く画像用)。
 # ゲームの窓を左上へ動かしていちばん手前に固定し、ffmpeg の ddagrab でその範囲だけを録る。録画の間は画面に窓が出る。
 #
-#   $r = (dotnet run -c Release --project bot -- --replay strong 1000 | Select-String TTH_REPLAY).ToString().Split("=")[1]
+#   $r = (dotnet run -c Release --project bot -- --replay strong 1000 | Select-String "^replay=").ToString().Split("=")[1]
 #   pwsh scripts/record-highlight.ps1 -Replay $r -Skip 1900 -Out out/combo.mp4 -Seconds 10
 #   ffmpeg -ss 0.3 -t 7.2 -i out/combo.mp4 -vf "fps=15,scale=300:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle" docs/itch/combo.gif
 param([string]$Replay, [int]$Skip, [string]$Out, [double]$Seconds)
@@ -41,13 +41,10 @@ public static class Win {
 $root = Split-Path -Parent $PSScriptRoot
 $psi = New-Object System.Diagnostics.ProcessStartInfo
 $psi.FileName = "$root\.kit\lub\bin\lub.exe"
-$psi.Arguments = "Game.csproj"
+$psi.Arguments = "Game.csproj -- replay=$Replay skip=$Skip size=540x960"
 $psi.WorkingDirectory = "$root\game"
 $psi.UseShellExecute = $false
 $psi.CreateNoWindow = $true
-$psi.Environment["TTH_REPLAY"] = $Replay
-$psi.Environment["TTH_SKIP"] = "$Skip"
-$psi.Environment["TTH_SIZE"] = "540x960"
 $p = [System.Diagnostics.Process]::Start($psi)
 $h = [IntPtr]::Zero
 $deadline = (Get-Date).AddSeconds(30)

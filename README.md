@@ -1,6 +1,6 @@
 # Frog in Boots (長靴をはいたカエル)
 
-スマホ縦向きのブラウザで遊ぶ 1 ボタンのゲーム。横長の画面では遊ぶ面に寄り、高く伸びると引いて、左右の客席まで写る。[lub](https://github.com/neguse/lub) v0.2.0-rc.8 で作る。
+スマホ縦向きのブラウザで遊ぶ 1 ボタンのゲーム。横長の画面では遊ぶ面に寄り、高く伸びると引いて、左右の客席まで写る。[lub](https://github.com/neguse/lub) v0.2.0-rc.9 で作る。
 遊びの決まりは [docs/design.md](docs/design.md)。
 
 ## 用意
@@ -8,6 +8,8 @@
 ```powershell
 pwsh scripts/setup.ps1   # lub の一式を .kit/lub に置く
 ```
+
+ボットで測る時と、ゲームを `dotnet run --project game/Game.csproj` で動かす時は、.NET 11 SDK も要る。
 
 ## 遊ぶ
 
@@ -19,14 +21,33 @@ cd game
 マウスの左ボタンか Space キーで遊ぶ。
 遊んだ記録は `%APPDATA%\tth\runs.txt` に 1 行ずつ足される。
 
-環境変数 `TTH_BOT=<ボットの名前>` でボットが遊び、`TTH_REPLAY=<seed>;<tick の列>` で記録を再生する。
+`--` の後ろに書いた引数はゲームに渡る。`;` と `,` を含む引数は引用符で囲む。
+
+```powershell
+..\.kit\lub\bin\lub.exe Game.csproj -- bot=strong skip=600
+..\.kit\lub\bin\lub.exe Game.csproj -- "replay=1000;1,85,223,325"
+```
+
+| 引数 | 働き |
+| --- | --- |
+| `bot=<ボットの名前>` | ボットが遊ぶ。名前は `idle` `hold` `mash` `tap` `fixed20` `fixed45` `strong` `safe` `human` |
+| `replay=<seed>;<tick の列>` | 記録を再生する。列は、押したり離したりした tick を `,` でつないだもの |
+| `skip=<tick>` | ボットか記録の回を、その tick まで一気に進める |
+| `size=<幅>x<高さ>` | 窓の大きさ |
+| `fps` | 左上に FPS を出す |
+| `dayt=<秒>` | 一日の時刻を固定する |
+| `cam=ex,ey,ez,tx,ty,tz,fov` | カメラの位置、見る点、画角 (度) を決める |
+| `debug=ao` `debug=bloom` `debug=hdr` | 描く途中の絵を出す |
+| `nohud` | 文字を描かない |
+| `cover` | 表紙のロゴを描く |
+| `sndcheck` | 合成した音の最大値と RMS を log に出す |
 
 ## ボットで測る
 
 ```powershell
 dotnet run -c Release --project bot -- --games 200            # 全ボットを集計
 dotnet run -c Release --project bot -- --set GrowSpeed=6      # 値を変えて比べる
-dotnet run -c Release --project bot -- --replay strong 1000   # 1 試行を TTH_REPLAY の形で出す
+dotnet run -c Release --project bot -- --replay strong 1000   # 1 試行を引数 replay の形で出す
 dotnet run -c Release --project bot -- --runs $env:APPDATA\tth\runs.txt   # 人の記録を再生して集計
 ```
 

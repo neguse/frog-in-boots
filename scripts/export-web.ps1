@@ -49,18 +49,17 @@ function Edit-Module([string]$html, [string]$anchor, [string]$text) {
 # 配る先が CSP の connect-src を 'self' に絞っていると、page が作る blob: の URL からの fetch が止められて起動しない。
 $html = Edit-Module $html "      locateFile:" "      wasmBinary: files[`"player/lub.wasm`"],`n      locateFile:"
 
-# 描く解像度を、canvas の縦横比のまま 720x1280 と同じ画素の数にして、TTH_SIZE でゲームに渡す。
+# 描く解像度を、canvas の縦横比のまま 720x1280 と同じ画素の数にして、引数 size でゲームに渡す。
 # player は起動の時に canvas の大きさを見ないので、渡さないと 720x1280 の絵が枠の形に引き伸ばされる。
 $fit = @'
-      preRun: [() => {
+      arguments: ["Game.tcsb", ...(() => {
         const box = document.getElementById("canvas").getBoundingClientRect();
-        if (box.width > 0 && box.height > 0) {
-          const h = Math.sqrt(720 * 1280 * box.height / box.width);
-          M.ENV.TTH_SIZE = Math.round(h * box.width / box.height) + "x" + Math.round(h);
-        }
-      }, () => {
+        if (!(box.width > 0 && box.height > 0)) return [];
+        const h = Math.sqrt(720 * 1280 * box.height / box.width);
+        return ["--", "size=" + Math.round(h * box.width / box.height) + "x" + Math.round(h)];
+      })()],
 '@
-$html = Edit-Module $html "      preRun: [() => {" $fit
+$html = Edit-Module $html '      arguments: ["Game.tcsb"],' $fit
 
 # 配る page 自体がライセンスの表記を持つよう、lub の LICENSE、lub の第三者の一覧、フォントの OFL を、末尾に HTML のコメントで埋め込む。
 # コメントの中に "--" は書けないので、続くハイフンの間に空白を挟む。

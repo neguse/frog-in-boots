@@ -6,33 +6,26 @@
 //
 // どの SpriteBatch にも、どの大きさでも描けるよう、中心と上端と倍率を受ける。
 
-using System;
-using System.Collections.Generic;
 using Lub;
 using Lubx;
 
-public static class Logo
+static class Logo
 {
-    const string FontPath = "data/fonts/BebasNeue-Regular.ttf";
     const float Px = 200.0f;
     // Bebas Neue の大文字の高さ (em に対する割合)
     const float Cap = 0.7f;
 
-    static Lettering? type;
+    static readonly Lettering type = new Lettering { Key = "tth/logo", Path = Hud.FontPath, Px = Px, AtlasSize = 1024 };
 
-    public static void Load()
-    {
-        type ??= new Lettering("tth/logo", FontPath, Px, 1024);
-        type.Ensure();
-    }
+    // 毎 frame 呼ぶ。
+    public static void Ensure() => type.Ensure();
 
-    static Color Rgb(int rgb, float a) => Color.Rgb(((rgb >> 16) & 0xFF) / 255.0f, ((rgb >> 8) & 0xFF) / 255.0f, (rgb & 0xFF) / 255.0f, a);
+    static Color Rgb(int rgb, float a) => new Color(((rgb >> 16) & 0xFF) / 255.0f, ((rgb >> 8) & 0xFF) / 255.0f, (rgb & 0xFF) / 255.0f, a);
 
     // cx は中心、top は FROG の上端、s は倍率 (1 で FROG の文字の高さが 140 px)、grow は BOOTS の伸び (0..1 で、1 を超えてもよい)、a は不透明度。
     // 描いた BOOTS のベースラインの y を返す。
     public static float Draw(SpriteBatch b, float cx, float top, float s, float grow, float a)
     {
-        var t = type!;
         float cap = Px * Cap * s;
         var ink = Rgb(Models.Ink, a);
         var gold = Rgb(Models.Gold, a);
@@ -40,32 +33,32 @@ public static class Logo
         var dark = Rgb(Models.LeatherDark, a);
 
         // FROG
-        float wFrog = t.Width("FROG", s);
+        float wFrog = type.Width("FROG", s);
         float yFrog = top + cap;
-        t.DrawStretch(b, "FROG", cx - wFrog * 0.5f + 8.0f * s, yFrog + 8.0f * s, s, s, gold);
-        t.DrawStretch(b, "FROG", cx - wFrog * 0.5f, yFrog, s, s, ink);
+        type.DrawStretch(b, "FROG", cx - wFrog * 0.5f + 8.0f * s, yFrog + 8.0f * s, s, s, gold);
+        type.DrawStretch(b, "FROG", cx - wFrog * 0.5f, yFrog, s, s, ink);
 
         // — IN —
         float si = s * 0.32f;
-        float wIn = t.Width("IN", si);
+        float wIn = type.Width("IN", si);
         float yIn = yFrog + 22.0f * s + Px * Cap * si;
-        t.DrawStretch(b, "IN", cx - wIn * 0.5f, yIn, si, si, gold);
+        type.DrawStretch(b, "IN", cx - wIn * 0.5f, yIn, si, si, gold);
 
         // BOOTS: 縦に伸びる
         float sy = s * (1.0f + 0.55f * grow);
         float bootH = Px * Cap * sy;
-        float wBoots = t.Width("BOOTS", s);
+        float wBoots = type.Width("BOOTS", s);
         float yBoots = yIn + 20.0f * s + bootH;
         float x0 = cx - wBoots * 0.5f;
-        t.DrawStretch(b, "BOOTS", x0 + 6.0f * s, yBoots + 6.0f * s, s, sy, dark);
-        t.DrawStretch(b, "BOOTS", x0, yBoots, s, sy, leather);
+        type.DrawStretch(b, "BOOTS", x0 + 6.0f * s, yBoots + 6.0f * s, s, sy, dark);
+        type.DrawStretch(b, "BOOTS", x0, yBoots, s, sy, leather);
 
         // 文字の線の上にだけ、折り返し (上端)、金のベルト 2 本、靴底 (下端) の帯を重ねる
-        t.DrawSlice(b, "BOOTS", x0, yBoots, s, sy, 0.0f, 0.15f, Rgb(Models.LeatherLight, a));
-        t.DrawSlice(b, "BOOTS", x0, yBoots, s, sy, 0.15f, 0.19f, dark);
-        t.DrawSlice(b, "BOOTS", x0, yBoots, s, sy, 0.42f, 0.48f, gold);
-        t.DrawSlice(b, "BOOTS", x0, yBoots, s, sy, 0.66f, 0.72f, gold);
-        t.DrawSlice(b, "BOOTS", x0, yBoots, s, sy, 0.9f, 1.0f, dark);
+        type.DrawSlice(b, "BOOTS", x0, yBoots, s, sy, 0.0f, 0.15f, Rgb(Models.LeatherLight, a));
+        type.DrawSlice(b, "BOOTS", x0, yBoots, s, sy, 0.15f, 0.19f, dark);
+        type.DrawSlice(b, "BOOTS", x0, yBoots, s, sy, 0.42f, 0.48f, gold);
+        type.DrawSlice(b, "BOOTS", x0, yBoots, s, sy, 0.66f, 0.72f, gold);
+        type.DrawSlice(b, "BOOTS", x0, yBoots, s, sy, 0.9f, 1.0f, dark);
 
         // IN の両側の線
         b.Rect(cx - wIn * 0.5f - 70.0f * s, yIn - Px * Cap * si * 0.5f - 2.0f * s, 52.0f * s, 4.0f * s, gold);
@@ -76,10 +69,9 @@ public static class Logo
     // 縁取りした大きな 1 行。横を sx 倍、縦を sy 倍にして弾ませる (褒め言葉)。baseline はベースライン、px は文字の em の大きさ。
     public static void Pop(SpriteBatch b, string text, float cx, float baseline, float px, float sx, float sy, Color fill, Color edge)
     {
-        var t = type!;
         float scx = px / Px * sx;
         float scy = px / Px * sy;
-        float w = t.Width(text, scx);
+        float w = type.Width(text, scx);
         float x = cx - w * 0.5f;
         // 縦の伸びは、文字の中心を軸にする
         float y = baseline + Px * Cap * (scy - px / Px) * 0.5f;
@@ -87,18 +79,17 @@ public static class Logo
         for (int i = 0; i < 8; i++)
         {
             float ang = 0.785398f * i;
-            t.DrawStretch(b, text, x + (float)Math.Cos(ang) * o, y + (float)Math.Sin(ang) * o, scx, scy, edge);
+            type.DrawStretch(b, text, x + Math.Cos(ang) * o, y + Math.Sin(ang) * o, scx, scy, edge);
         }
-        t.DrawStretch(b, text, x + o * 0.6f, y + o * 1.6f, scx, scy, edge);
-        t.DrawStretch(b, text, x, y, scx, scy, fill);
+        type.DrawStretch(b, text, x + o * 0.6f, y + o * 1.6f, scx, scy, edge);
+        type.DrawStretch(b, text, x, y, scx, scy, fill);
     }
 
     // 副題などの小さな 1 行 (ロゴと同じ書体)。cy はベースライン、px は文字の em の大きさ。
     public static void Line(SpriteBatch b, string text, float cx, float baseline, float px, Color c)
     {
-        var t = type!;
         float sc = px / Px;
-        float w = t.Width(text, sc);
-        t.DrawStretch(b, text, cx - w * 0.5f, baseline, sc, sc, c);
+        float w = type.Width(text, sc);
+        type.DrawStretch(b, text, cx - w * 0.5f, baseline, sc, sc, c);
     }
 }

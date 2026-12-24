@@ -4,11 +4,11 @@
 #
 #   bash scripts/package-native.sh <linux の ssh 先> <macOS の ssh 先>
 #
-# lub はファイルを起動した時の作業フォルダから数えるので、Linux は自分のフォルダへ移って起動する .sh を添え、macOS は .app の中の起動スクリプトで移る。
+# 起動の入口は、itch.io のページの案内 (docs/itch.md) と同じく、Windows は FrogInBoots.exe、Linux は FrogInBoots.sh、macOS は .app。
 set -euo pipefail
 LINUX_HOST=$1
 MAC_HOST=$2
-TAG=v0.2.0-rc.8
+TAG=v0.2.0-rc.9
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT=$ROOT/out/release
 rm -rf "$OUT"
@@ -23,12 +23,12 @@ licenses() {
   cp "$ROOT/game/data/fonts/BebasNeue-OFL.txt" "$1/licenses/"
 }
 
-# Windows: slang の DLL は書き出したシェーダがあれば要らないので入れない。
+# Windows: lub.exe は起動の時に slang の 2 つの DLL を読むので、書き出したシェーダがあっても入れる。dxcompiler.dll はシェーダを変換する時にだけ使うので入れない。
 WIN=$OUT/win/FrogInBoots
 mkdir -p "$WIN"
 (cd "$ROOT/game" && ../.kit/lub/bin/lub.exe export windows Game.csproj -o "$WIN")
 cp "$ROOT/.kit/lub/bin/lub.exe" "$WIN/FrogInBoots.exe"
-cp "$ROOT/.kit/lub/bin/SDL3.dll" "$WIN/"
+cp "$ROOT/.kit/lub/bin/SDL3.dll" "$ROOT/.kit/lub/bin/slang.dll" "$ROOT/.kit/lub/bin/slang-compiler.dll" "$WIN/"
 cp -r "$ROOT/.kit/lub/bin/D3D12" "$WIN/"
 licenses "$WIN" "$ROOT/.kit/lub"
 (cd "$OUT/win" && powershell.exe -NoProfile -Command "Compress-Archive -Path FrogInBoots -DestinationPath ../FrogInBoots-windows-x64.zip")

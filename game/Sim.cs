@@ -2,43 +2,46 @@
 // 描画と入力の機器に触らないので、lub のゲームと dotnet のボット実行の両方が同じ規則で動く。
 // 時間は 60 Hz の固定 tick で進め、乱数も自前の xorshift32 なので、seed と入力の列が同じなら結果も同じになる。
 
-using System;
-using System.Collections.Generic;
+enum FrogState { Ground, Growing, Air, Dead }
 
-public enum FrogState { Ground = 0, Growing = 1, Air = 2, Dead = 3 }
+enum DeathCause { None, Body, Boots, Spikes, Thorns }
 
-public enum DeathCause { None = 0, Body = 1, Boots = 2, Spikes = 3, Thorns = 4 }
+static class DeathCauses
+{
+    // 人の記録 (runs.txt) とボットの出力に書く番号。
+    public static int Code(this DeathCause cause) => cause switch
+    {
+        DeathCause.None => 0,
+        DeathCause.Body => 1,
+        DeathCause.Boots => 2,
+        DeathCause.Spikes => 3,
+        DeathCause.Thorns => 4,
+    };
+}
 
-public enum SimEventKind { Launch = 1, Land = 2, Cross = 3, Death = 4, Warn = 5, Spawn = 6, Bounce = 7, Level = 8, Exit = 9, Halt = 10, Go = 11, Stomp = 12 }
+enum SimEventKind { Launch, Land, Cross, Death, Warn, Spawn, Bounce, Level, Exit, Halt, Go, Stomp }
 
 // A, B, X は種類ごとの値: Launch (段階, -, ブーツの長さ)、Land (越えた数, 段階, 得点)、Cross (かたつむりの id, 越えた数, x)、
-// Death (原因, かたつむりの id, x)、Warn / Spawn (端 -1 か 1, 色, -)、Level (段階, -, ブーツの長さ)、Exit / Halt / Go (かたつむりの id, -, x)、
+// Death (原因の番号, かたつむりの id, x)、Warn / Spawn (端 -1 か 1, 色, -)、Level (段階, -, ブーツの長さ)、Exit / Halt / Go (かたつむりの id, -, x)、
 // Stomp (かたつむりの id, 色, x)。
-public readonly record struct SimEvent(SimEventKind Kind, int A, int B, float X);
+record struct SimEvent(SimEventKind Kind, int A, int B, float X);
 
 // Move か Stop が 0 の色は止まらない。Thorny の色は踏めない。
-public readonly record struct SnailKind(float Speed, float Move, float Stop, float Unlock, float Weight, bool Thorny);
+record struct SnailKind(float Speed, float Move, float Stop, float Unlock, float Weight, bool Thorny);
 
-public struct Snail
-{
-    public int Id;
-    public int Kind;
-    public float X;
-    public int Dir;
-    public bool Moving;
-    public float Timer;
+record struct Snail(
+    int Id,
+    int Kind,
+    float X,
+    int Dir,
+    bool Moving,
+    float Timer,
     // カエルから見た向き (-1 は左、1 は右)。空中で符号が変わったら越えたことになる。
-    public int Side;
-}
+    int Side);
 
-public struct PendingSpawn
-{
-    public int Edge;
-    public int Kind;
-    public float Timer;
-}
+record struct PendingSpawn(int Edge, int Kind, float Timer);
 
-public sealed class SimParams
+class SimParams
 {
     public float Width = 9.0f;
     // 天井のトゲの先の高さ。カエルの頭 (足から HeadH) が届いたら死ぬ。
@@ -71,8 +74,7 @@ public sealed class SimParams
     public int MaxSnails = 6;
     public float SpawnGap = 1.5f;
     public float SafeEdgeDist = 2.0f;
-    public List<SnailKind> Kinds = new List<SnailKind>
-    {
+    public List<SnailKind> Kinds = [
         // 緑: ゆっくり、止まらない
         new SnailKind(0.6f, 0.0f, 0.0f, 0.0f, 1.0f, false),
         // 黄: 速い、止まらない
@@ -83,61 +85,60 @@ public sealed class SimParams
         new SnailKind(3.0f, 0.5f, 1.2f, 50.0f, 0.5f, false),
         // 紫: 殻にトゲがあり踏めない。ゆっくり、止まらない
         new SnailKind(0.7f, 0.0f, 0.0f, 40.0f, 0.6f, true),
-    };
+    ];
 }
 
-public sealed class Sim
+class Sim
 {
     public const float Dt = 1.0f / 60.0f;
 
-    public SimParams P;
-    public int Tick;
-    public float Time;
-    public int Score;
-    public int Jumps;
-    public int BestCombo;
-    public int Stomps;
-    public DeathCause Cause;
-    public FrogState DiedIn;
+    public required SimParams P;
+    public int Tick = 0;
+    public float Time = 0;
+    public int Score = 0;
+    public int Jumps = 0;
+    public int BestCombo = 0;
+    public int Stomps = 0;
+    public DeathCause Cause = DeathCause.None;
+    public FrogState DiedIn = FrogState.Ground;
     public int KillerId = -1;
 
-    public FrogState State;
-    public float FX;
-    public float FY;
+    public FrogState State = FrogState.Ground;
+    public required float FX;
+    public float FY = 0;
     // 前の tick の足の高さ (踏んだかを、足が殻の上の線を通り過ぎたかで決める)。
-    public float PrevFY;
+    public float PrevFY = 0;
     // この tick に押しているか (踏んだ時の跳ね上がりの高さを決める)。
-    public bool Held;
-    public float VX;
-    public float VY;
+    public bool Held = false;
+    public float VX = 0;
+    public float VY = 0;
     public int Facing = 1;
-    public float Boot;
-    public float Lag;
-    public int LaunchLevel;
-    public List<int> Crossed = new List<int>();
+    public float Boot = 0;
+    public float Lag = 0;
+    public int LaunchLevel = 0;
+    public List<int> Crossed = [];
 
-    public List<Snail> Snails = new List<Snail>();
-    public List<PendingSpawn> Pending = new List<PendingSpawn>();
-    public float SpawnIn;
+    public List<Snail> Snails = [];
+    public List<PendingSpawn> Pending = [];
+    public float SpawnIn = 0;
     public int NextId = 1;
-    public int Rng;
+    public required int Rng;
 
-    public List<SimEvent> Events = new List<SimEvent>();
+    public List<SimEvent> Events = [];
 
-    public Sim(int seed, SimParams p)
+    public static Sim Make(int seed, SimParams p)
     {
-        P = p;
-        Rng = seed == 0 ? 0x12345678 : seed;
-        FX = p.Width * 0.3f;
+        var sim = new Sim { P = p, Rng = seed == 0 ? 0x12345678 : seed, FX = p.Width * 0.3f };
         // 最初のかたつむりは遅い色で、カエルから遠い端から出る。
-        Pending.Add(new PendingSpawn { Edge = 1, Kind = 0, Timer = p.WarnSec });
-        Events.Add(new SimEvent(SimEventKind.Warn, 1, 0, 0.0f));
-        SpawnIn = p.SpawnGap;
+        sim.Pending.Add(new PendingSpawn(1, 0, p.WarnSec));
+        sim.Events.Add(new SimEvent(SimEventKind.Warn, 1, 0, 0.0f));
+        sim.SpawnIn = p.SpawnGap;
+        return sim;
     }
 
     public Sim Clone()
     {
-        var c = new Sim(1, P);
+        var c = Sim.Make(1, P);
         c.Tick = Tick;
         c.Time = Time;
         c.Score = Score;
@@ -158,17 +159,17 @@ public sealed class Sim
         c.Boot = Boot;
         c.Lag = Lag;
         c.LaunchLevel = LaunchLevel;
-        c.Crossed = new List<int>(Crossed);
-        c.Snails = new List<Snail>(Snails);
-        c.Pending = new List<PendingSpawn>(Pending);
+        c.Crossed = [.. Crossed];
+        c.Snails = [.. Snails];
+        c.Pending = [.. Pending];
         c.SpawnIn = SpawnIn;
         c.NextId = NextId;
         c.Rng = Rng;
-        c.Events = new List<SimEvent>();
+        c.Events = [];
         return c;
     }
 
-    public bool Dead => State == FrogState.Dead;
+    public bool Dead() => State == FrogState.Dead;
 
     public float NextFloat()
     {
@@ -179,25 +180,25 @@ public sealed class Sim
     }
 
     // トゲに届かずに伸ばせる長さ。
-    public float SafeBoot => P.Ceiling - P.HeadH;
+    public float SafeBoot() => P.Ceiling - P.HeadH;
 
     // ブーツの長さの段階 (1..Levels)。長さ 0 の跳びも 1。トゲの手前の 1 区間が最高の段階。
     public int LevelOf(float boot)
     {
-        int l = 1 + (int)Math.Floor(boot / SafeBoot * P.Levels);
+        int l = 1 + (int)Math.Floor(boot / SafeBoot() * P.Levels);
         return Math.Clamp(l, 1, P.Levels);
     }
 
     // 段階 k (1..Levels-1) が始まる長さ。
-    public float LevelStart(int k) => SafeBoot * k / P.Levels;
+    public float LevelStart(int k) => SafeBoot() * k / P.Levels;
 
     public float LaunchVx(float boot) => P.Vx0 + P.VxPerBoot * boot;
 
     // 高い所から跳ぶほど上向きの初速を抑え、跳んだ後に頭がトゲに届かないようにする。
     public float LaunchVy(float boot)
     {
-        float room = Math.Max(0.0f, SafeBoot - 0.2f - boot);
-        return Math.Min(P.Vy0, (float)Math.Sqrt(2.0f * P.Gravity * room));
+        float room = Math.Max(0.0f, SafeBoot() - 0.2f - boot);
+        return Math.Min(P.Vy0, Math.Sqrt(2.0f * P.Gravity * room));
     }
 
     public void Step(bool held)
@@ -255,11 +256,7 @@ public sealed class Sim
             Jumps = Jumps + 1;
             Crossed.Clear();
             for (int i = 0; i < Snails.Count; i++)
-            {
-                var s = Snails[i];
-                s.Side = FX < s.X ? -1 : 1;
-                Snails[i] = s;
-            }
+                Snails[i] = Snails[i] with { Side = FX < Snails[i].X ? -1 : 1 };
         }
         if (State == FrogState.Air)
         {
@@ -312,14 +309,14 @@ public sealed class Sim
             var s = Snails[i];
             var k = P.Kinds[s.Kind];
             if (s.Moving)
-                s.X = s.X + s.Dir * k.Speed * Dt;
+                s = s with { X = s.X + s.Dir * k.Speed * Dt };
             if (Stops(k))
             {
-                s.Timer = s.Timer - Dt;
+                s = s with { Timer = s.Timer - Dt };
                 if (s.Timer <= 0.0f)
                 {
-                    s.Moving = !s.Moving;
-                    s.Timer = s.Timer + (s.Moving ? k.Move : k.Stop);
+                    bool moving = !s.Moving;
+                    s = s with { Moving = moving, Timer = s.Timer + (moving ? k.Move : k.Stop) };
                     Events.Add(new SimEvent(s.Moving ? SimEventKind.Go : SimEventKind.Halt, s.Id, 0, s.X));
                 }
             }
@@ -335,7 +332,7 @@ public sealed class Sim
 
     public int TargetCount()
     {
-        int n = 1 + (int)Math.Floor((float)Math.Sqrt(Time / P.SpawnTau));
+        int n = 1 + (int)Math.Floor(Math.Sqrt(Time / P.SpawnTau));
         return Math.Min(P.MaxSnails, n);
     }
 
@@ -371,31 +368,24 @@ public sealed class Sim
             else if (FX > P.Width - P.SafeEdgeDist)
                 edge = -1;
             int kind = PickKind();
-            Pending.Add(new PendingSpawn { Edge = edge, Kind = kind, Timer = P.WarnSec });
+            Pending.Add(new PendingSpawn(edge, kind, P.WarnSec));
             Events.Add(new SimEvent(SimEventKind.Warn, edge, kind, 0.0f));
             SpawnIn = P.SpawnGap;
         }
         for (int i = Pending.Count - 1; i >= 0; i--)
         {
             var p = Pending[i];
-            p.Timer = p.Timer - Dt;
+            p = p with { Timer = p.Timer - Dt };
             float edgeX = p.Edge < 0 ? 0.0f : P.Width;
             // カエルが出口の近くにいる間は出さずに待つ。
             if (p.Timer <= 0.0f && Math.Abs(FX - edgeX) > P.SafeEdgeDist)
             {
                 var k = P.Kinds[p.Kind];
-                var s = new Snail();
-                s.Id = NextId;
+                float x = p.Edge < 0 ? -P.SnailHalfW : P.Width + P.SnailHalfW;
+                Snails.Add(new Snail(NextId, p.Kind, x, -p.Edge, true, k.Move, FX < x ? -1 : 1));
                 NextId = NextId + 1;
-                s.Kind = p.Kind;
-                s.X = p.Edge < 0 ? -P.SnailHalfW : P.Width + P.SnailHalfW;
-                s.Dir = -p.Edge;
-                s.Moving = true;
-                s.Timer = k.Move;
-                s.Side = FX < s.X ? -1 : 1;
-                Snails.Add(s);
                 Pending.RemoveAt(i);
-                Events.Add(new SimEvent(SimEventKind.Spawn, p.Edge, p.Kind, s.X));
+                Events.Add(new SimEvent(SimEventKind.Spawn, p.Edge, p.Kind, x));
                 continue;
             }
             Pending[i] = p;
@@ -413,8 +403,7 @@ public sealed class Sim
                 Crossed.Add(s.Id);
                 Events.Add(new SimEvent(SimEventKind.Cross, s.Id, Crossed.Count, s.X));
             }
-            s.Side = side;
-            Snails[i] = s;
+            Snails[i] = s with { Side = side };
         }
     }
 
@@ -488,7 +477,7 @@ public sealed class Sim
         State = FrogState.Dead;
         Cause = cause;
         KillerId = id;
-        Events.Add(new SimEvent(SimEventKind.Death, (int)cause, id, FX));
+        Events.Add(new SimEvent(SimEventKind.Death, cause.Code(), id, FX));
     }
 
     // 今の高さで離したときの軌跡を、かたつむりを無視して先読みする (表示用)。

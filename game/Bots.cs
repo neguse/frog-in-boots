@@ -1,29 +1,24 @@
 // 自動で遊ぶボット。Sim の 1 tick ごとに押しているかを返す。
-// lub のゲーム (環境変数 TTH_BOT) と dotnet のボット実行 (bot/) の両方が使う。
+// lub のゲーム (引数 bot=<名前>) と dotnet のボット実行 (bot/) の両方が使う。
 
-using System;
-using System.Collections.Generic;
-
-public interface IBot
+interface IBot
 {
     bool Decide(Sim s);
 }
 
-public sealed class BotRng
+class BotRng
 {
-    int state;
+    public required int State;
 
-    public BotRng(int seed)
-    {
-        state = seed == 0 ? 0x2545F491 : seed;
-    }
+    public static BotRng Make(int seed) =>
+        new BotRng { State = seed == 0 ? 0x2545F491 : seed };
 
     public float Next()
     {
-        state = state ^ (state << 13);
-        state = state ^ ((state >> 17) & 0x7FFF);
-        state = state ^ (state << 5);
-        return (state & 0xffff) / 65536.0f;
+        State = State ^ (State << 13);
+        State = State ^ ((State >> 17) & 0x7FFF);
+        State = State ^ (State << 5);
+        return (State & 0xffff) / 65536.0f;
     }
 
     // 平均 0、標準偏差およそ 1 の正規分布に近い値 (一様乱数 4 つの和)。
@@ -35,52 +30,41 @@ public sealed class BotRng
 
     public int NextInt()
     {
-        Next();
-        return state;
+        _ = Next();
+        return State;
     }
 }
 
-public sealed class IdleBot : IBot
+class IdleBot : IBot
 {
     public bool Decide(Sim s) => false;
 }
 
-public sealed class HoldBot : IBot
+class HoldBot : IBot
 {
     public bool Decide(Sim s) => true;
 }
 
 // 押す tick と離す tick を一定の周期で繰り返す連打。
-public sealed class MashBot : IBot
+class MashBot : IBot
 {
-    int on;
-    int period;
+    public required int On;
+    public required int Period;
 
-    public MashBot(int onTicks, int periodTicks)
-    {
-        on = onTicks;
-        period = periodTicks;
-    }
-
-    public bool Decide(Sim s) => s.Tick % period < on;
+    public bool Decide(Sim s) => s.Tick % Period < On;
 }
 
 // 地上に降りるたびに、決まった長さだけ押して離す。
-public sealed class FixedBot : IBot
+class FixedBot : IBot
 {
-    int hold;
-    int left;
-
-    public FixedBot(int holdTicks)
-    {
-        hold = holdTicks;
-    }
+    public required int Hold;
+    int left = 0;
 
     public bool Decide(Sim s)
     {
         if (s.State == FrogState.Ground)
         {
-            left = hold;
+            left = Hold;
             return true;
         }
         if (s.State == FrogState.Growing && left > 0)
@@ -92,7 +76,7 @@ public sealed class FixedBot : IBot
     }
 }
 
-public sealed class PlannerOpts
+class PlannerOpts
 {
     // かたつむりの残り時間を知らないとして、何通りの未来で計画を評価するか。0 なら全部知っている。
     public int Beliefs = 0;
@@ -106,24 +90,21 @@ public sealed class PlannerOpts
     // 得点と、着地点からかたつむりまでの余裕の重み。
     public float PointsWeight = 1.0f;
     public float MarginWeight = 2.0f;
-    public List<int> Waits = new List<int> { 0, 8, 16, 30 };
+    public List<int> Waits = [0, 8, 16, 30];
 }
 
 // 押し始めと長さの組を先読みで比べ、着地して得点が多く、着地後も生き延びられる組を選ぶ。
-public sealed class PlannerBot : IBot
+class PlannerBot : IBot
 {
-    PlannerOpts o;
-    BotRng rng;
-    int waitLeft;
+    public required PlannerOpts O;
+    public required BotRng Rng;
+    int waitLeft = 0;
     int holdLeft = -1;
     int pendingStart = -1;
-    int pendingHold;
+    int pendingHold = 0;
 
-    public PlannerBot(PlannerOpts opts, int seed)
-    {
-        o = opts;
-        rng = new BotRng(seed);
-    }
+    public static PlannerBot Make(PlannerOpts opts, int seed) =>
+        new PlannerBot { O = opts, Rng = BotRng.Make(seed) };
 
     public bool Decide(Sim s)
     {
@@ -147,7 +128,7 @@ public sealed class PlannerBot : IBot
                 return false;
             }
             pendingStart = -1;
-            int noisy = pendingHold + (int)Math.Round(rng.Gauss() * o.ReleaseSigma);
+            int noisy = pendingHold + (int)Math.Round(Rng.Gauss() * O.ReleaseSigma);
             holdLeft = Math.Max(0, noisy) - 1;
             return true;
         }
@@ -156,48 +137,48 @@ public sealed class PlannerBot : IBot
             waitLeft = waitLeft - 1;
             return false;
         }
-        Plan(s, out int wait, out int hold);
+        var (wait, hold) = Plan(s);
         if (wait > 0)
         {
             waitLeft = Math.Min(wait, 4) - 1;
             return false;
         }
-        if (o.Reaction > 0)
+        if (O.Reaction > 0)
         {
-            pendingStart = o.Reaction - 1;
+            pendingStart = O.Reaction - 1;
             pendingHold = hold;
             return false;
         }
-        int h = hold + (int)Math.Round(rng.Gauss() * o.ReleaseSigma);
+        int h = hold + (int)Math.Round(Rng.Gauss() * O.ReleaseSigma);
         holdLeft = Math.Max(0, h) - 1;
         return true;
     }
 
     // これより長く押すとトゲに届く。
-    int MaxHold(Sim s) => (int)Math.Ceiling(s.SafeBoot / (s.P.GrowSpeed * Sim.Dt));
+    int MaxHold(Sim s) => (int)Math.Ceiling(s.SafeBoot() / (s.P.GrowSpeed * Sim.Dt));
 
-    void Plan(Sim s, out int bestWait, out int bestHold)
+    (int Wait, int Hold) Plan(Sim s)
     {
-        int samples = Math.Max(1, o.Beliefs);
-        var worlds = new List<Sim>();
+        int samples = Math.Max(1, O.Beliefs);
+        List<Sim> worlds = [];
         for (int i = 0; i < samples; i++)
-            worlds.Add(o.Beliefs > 0 ? Belief(s) : s.Clone());
+            worlds.Add(O.Beliefs > 0 ? Belief(s) : s.Clone());
         int maxHold = MaxHold(s);
-        var waits = new List<int>();
-        var holds = new List<int>();
-        var values = new List<float>();
-        var landed = new List<Sim?>();
-        foreach (var w0 in o.Waits)
+        List<int> waits = [];
+        List<int> holds = [];
+        List<float> values = [];
+        List<Sim?> landed = [];
+        foreach (var w0 in O.Waits)
         {
-            int w = w0 + o.Reaction;
-            for (int h = 0; h <= maxHold; h += o.HoldStep)
+            int w = w0 + O.Reaction;
+            for (int h = 0; h <= maxHold; h += O.HoldStep)
             {
                 float sum = 0.0f;
                 Sim? first = null;
                 for (int k = 0; k < worlds.Count; k++)
                 {
                     var c = worlds[k].Clone();
-                    float v = Rollout(c, w, h, o.PointsWeight, o.MarginWeight);
+                    float v = Rollout(c, w, h, O.PointsWeight, O.MarginWeight);
                     sum = sum + v;
                     if (k == 0 && v > -500.0f)
                         first = c;
@@ -209,10 +190,10 @@ public sealed class PlannerBot : IBot
             }
         }
         // 価値の高い順に、着地の後にまだ跳べる組を探す。
-        var keys = new List<float>();
+        List<float> keys = [];
         for (int i = 0; i < values.Count; i++)
             keys.Add(values[i] - waits[i] * 0.01f);
-        var order = new List<int>();
+        List<int> order = [];
         for (int i = 0; i < keys.Count; i++)
         {
             int at = order.Count;
@@ -220,22 +201,17 @@ public sealed class PlannerBot : IBot
                 at = at - 1;
             order.Insert(at, i);
         }
-        bestWait = waits[order[0]];
-        bestHold = holds[order[0]];
-        if (!o.LookAhead)
-            return;
+        var best = (waits[order[0]], holds[order[0]]);
+        if (!O.LookAhead)
+            return best;
         foreach (var i in order)
         {
-            var c = landed[i];
-            if (c == null || values[i] < -500.0f)
+            if (landed[i] is not { } c || values[i] < -500.0f)
                 break;
             if (CanContinue(c))
-            {
-                bestWait = waits[i];
-                bestHold = holds[i];
-                return;
-            }
+                return (waits[i], holds[i]);
         }
+        return best;
     }
 
     // 決めた組を最後まで進め、得点と着地の余裕を返す。死んだら大きな負の値。
@@ -245,7 +221,7 @@ public sealed class PlannerBot : IBot
         for (int i = 0; i < wait; i++)
         {
             c.Step(false);
-            if (c.Dead)
+            if (c.Dead())
                 return -1000.0f + i;
         }
         // 押す長さ 0 も、実際には 1 tick 押して離す。
@@ -253,13 +229,13 @@ public sealed class PlannerBot : IBot
         for (int i = 0; i < ticks; i++)
         {
             c.Step(true);
-            if (c.Dead)
+            if (c.Dead())
                 return -1000.0f + wait + i;
         }
         for (int i = 0; i < 400; i++)
         {
             c.Step(false);
-            if (c.Dead)
+            if (c.Dead())
                 return -1000.0f + wait + hold + i;
             if (c.State == FrogState.Ground)
                 break;
@@ -304,41 +280,40 @@ public sealed class PlannerBot : IBot
             var sn = c.Snails[i];
             var k = c.P.Kinds[sn.Kind];
             float full = sn.Moving ? k.Move : k.Stop;
-            sn.Timer = full * rng.Next();
-            c.Snails[i] = sn;
+            c.Snails[i] = sn with { Timer = full * Rng.Next() };
         }
-        c.Rng = rng.NextInt();
+        c.Rng = Rng.NextInt();
         return c;
     }
 }
 
-public static class Bots
+static class Bots
 {
     public static IBot? Make(string name, int seed)
     {
         if (name == "idle")
-            return new IdleBot();
+            return new IdleBot { };
         if (name == "hold")
-            return new HoldBot();
+            return new HoldBot { };
         if (name == "mash")
-            return new MashBot(2, 6);
+            return new MashBot { On = 2, Period = 6 };
         if (name == "tap")
-            return new FixedBot(0);
+            return new FixedBot { Hold = 0 };
         if (name == "fixed20")
-            return new FixedBot(20);
+            return new FixedBot { Hold = 20 };
         if (name == "fixed45")
-            return new FixedBot(45);
+            return new FixedBot { Hold = 45 };
         if (name == "strong")
-            return new PlannerBot(new PlannerOpts(), seed);
+            return PlannerBot.Make(new PlannerOpts { }, seed);
         if (name == "safe")
-            return new PlannerBot(new PlannerOpts { PointsWeight = 0.02f, MarginWeight = 4.0f }, seed);
+            return PlannerBot.Make(new PlannerOpts { PointsWeight = 0.02f, MarginWeight = 4.0f }, seed);
         if (name == "human")
-            return new PlannerBot(new PlannerOpts { Beliefs = 3, Reaction = 12, ReleaseSigma = 4.0f, HoldStep = 4, Waits = new List<int> { 0, 12, 24 } }, seed);
+            return PlannerBot.Make(new PlannerOpts { Beliefs = 3, Reaction = 12, ReleaseSigma = 4.0f, HoldStep = 4, Waits = [0, 12, 24] }, seed);
         return null;
     }
 
     public static List<string> Names()
     {
-        return new List<string> { "idle", "hold", "mash", "tap", "fixed20", "fixed45", "strong", "safe", "human" };
+        return ["idle", "hold", "mash", "tap", "fixed20", "fixed45", "strong", "safe", "human"];
     }
 }

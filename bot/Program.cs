@@ -2,9 +2,12 @@
 //
 //   dotnet run -c Release --project bot -- [--games 200] [--bots idle,hold,mash,...] [--cap 600]
 //                                          [--set Name=Value ...] [--kind i:Speed=2.0 ...]
-//   dotnet run -c Release --project bot -- --replay strong 5      ボットの 1 試行を TTH_REPLAY の形で出す
+//   dotnet run -c Release --project bot -- --replay strong 5      ボットの 1 試行を、ゲームに渡す引数 replay の形で出す
 //   dotnet run -c Release --project bot -- --runs <runs.txt>      人の記録を再生して集計する
 
+namespace BotRunner;
+
+// Sim.cs と Bots.cs は TinyC# の標準ライブラリ (TinySystem) を使う。この file では、名前空間の中に書いた using が先に効き、.NET のものを使う。
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -38,7 +41,7 @@ static class Program
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
         int games = 200;
         float cap = 600;
-        var bots = Bots.Names();
+        string[] bots = Bots.Names().ToArray();
         var prm = new SimParams();
         string? replayBot = null;
         int replaySeed = 0;
@@ -48,7 +51,7 @@ static class Program
             string a = args[i];
             if (a == "--games") games = int.Parse(args[++i]);
             else if (a == "--cap") cap = float.Parse(args[++i]);
-            else if (a == "--bots") bots = args[++i].Split(',').ToList();
+            else if (a == "--bots") bots = args[++i].Split(',');
             else if (a == "--set") Set(prm, args[++i]);
             else if (a == "--kind") SetKind(prm, args[++i]);
             else if (a == "--replay") { replayBot = args[++i]; replaySeed = int.Parse(args[++i]); }
@@ -66,7 +69,7 @@ static class Program
             if (args.Contains("--moments"))
                 Moments(prm, replaySeed, r.Toggles);
             Console.WriteLine($"score={r.Score} seconds={r.Seconds:F1} cause={r.Cause} in={r.DiedIn}");
-            Console.WriteLine($"TTH_REPLAY={replaySeed};{string.Join(",", r.Toggles)}");
+            Console.WriteLine($"replay={replaySeed};{string.Join(",", r.Toggles)}");
             return 0;
         }
         if (runsPath != null)
@@ -80,7 +83,7 @@ static class Program
         foreach (var name in bots)
         {
             var results = new RunResult[games];
-            Parallel.For(0, games, g => { results[g] = Run(prm, name, 1000 + g * 7, cap); });
+            _ = Parallel.For(0, games, g => { results[g] = Run(prm, name, 1000 + g * 7, cap); });
             Console.WriteLine(Row(name, results));
         }
         return 0;
@@ -118,12 +121,12 @@ static class Program
 
     static RunResult Run(SimParams prm, string botName, int seed, float cap)
     {
-        var sim = new Sim(seed, prm);
+        var sim = Sim.Make(seed, prm);
         var bot = Bots.Make(botName, seed * 31 + 7) ?? throw new ArgumentException($"no bot {botName}");
         var r = new RunResult();
         int maxTicks = (int)(cap / Sim.Dt);
         bool last = false;
-        while (!sim.Dead && sim.Tick < maxTicks)
+        while (!sim.Dead() && sim.Tick < maxTicks)
         {
             bool held = bot.Decide(sim);
             if (held != last)
@@ -158,7 +161,7 @@ static class Program
         r.Score = sim.Score;
         r.Cause = sim.Cause;
         r.DiedIn = sim.DiedIn;
-        r.Capped = !sim.Dead;
+        r.Capped = !sim.Dead();
         r.Jumps = sim.Jumps;
         r.MaxCombo = sim.BestCombo;
         r.Stomps = sim.Stomps;
@@ -193,14 +196,14 @@ static class Program
     // 最後の 4 秒の様子を 0.1 秒ごとに出す。
     static void Trace(SimParams prm, int seed, List<int> toggles, float seconds)
     {
-        var sim = new Sim(seed, prm);
+        var sim = Sim.Make(seed, prm);
         int ti = 0;
         bool held = false;
-        while (!sim.Dead && sim.Tick < 60 * 3600)
+        while (!sim.Dead() && sim.Tick < 60 * 3600)
         {
             while (ti < toggles.Count && toggles[ti] == sim.Tick + 1) { held = !held; ti++; }
             sim.Step(held);
-            if (sim.Time > seconds - 4 && (sim.Tick % 6 == 0 || sim.Dead))
+            if (sim.Time > seconds - 4 && (sim.Tick % 6 == 0 || sim.Dead()))
             {
                 var sn = string.Join(" ", sim.Snails.Select(s => $"#{s.Id}k{s.Kind}{(s.Moving ? (s.Dir > 0 ? ">" : "<") : "=")}{s.X:F2}"));
                 Console.WriteLine($"t={sim.Time:F2} {sim.State,-7} held={(held ? 1 : 0)} f=({sim.FX:F2},{sim.FY:F2}) v=({sim.VX:F1},{sim.VY:F1}) face={sim.Facing} boot={sim.Boot:F2} | {sn}");
@@ -214,11 +217,11 @@ static class Program
     // 見せ場の tick を出す。ゲームの frame は、題名からの 1 frame と、踏むたびの 3 tick の止まりの分だけ後ろへずれる。
     static void Moments(SimParams prm, int seed, List<int> toggles)
     {
-        var sim = new Sim(seed, prm);
+        var sim = Sim.Make(seed, prm);
         int ti = 0;
         bool held = false;
         int stomps = 0;
-        while (!sim.Dead && sim.Tick < 60 * 3600)
+        while (!sim.Dead() && sim.Tick < 60 * 3600)
         {
             while (ti < toggles.Count && toggles[ti] == sim.Tick + 1) { held = !held; ti++; }
             sim.Step(held);
@@ -261,12 +264,12 @@ static class Program
             int seed = int.Parse(kv["seed"]);
             int score = int.Parse(kv["score"]);
             var toggles = kv["toggles"].Length == 0 ? new List<int>() : kv["toggles"].Split(',').Select(int.Parse).ToList();
-            var sim = new Sim(seed, prm);
+            var sim = Sim.Make(seed, prm);
             var r = new RunResult();
             int ti = 0;
             bool held = false;
             int pressAt = -1;
-            while (!sim.Dead && sim.Tick < 60 * 3600)
+            while (!sim.Dead() && sim.Tick < 60 * 3600)
             {
                 while (ti < toggles.Count && toggles[ti] == sim.Tick + 1)
                 {

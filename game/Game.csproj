@@ -1,11 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- lub にとっては entry 指定 (basename = entry class、入力 = このディレクトリ以下の *.cs)。 -->
+  <!-- lub には、ゲームの場所と入口の class の名前になる。dotnet と IDE には、同じゲームを .NET で動かす project になる。
+       LubRoot は、lub の release の一式か、lub の checkout を指す。 -->
   <PropertyGroup>
-    <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
-    <LangVersion>14</LangVersion>
-    <Nullable>enable</Nullable>
-    <RootNamespace></RootNamespace>
-    <DefaultItemExcludes>$(DefaultItemExcludes);.lub/**</DefaultItemExcludes>
+    <LubRoot Condition="'$(LubRoot)' == ''">$(MSBuildThisFileDirectory)../.kit/lub</LubRoot>
   </PropertyGroup>
+  <Import Project="$(LubRoot)/dotnet/Lub/Game.props" />
 </Project>

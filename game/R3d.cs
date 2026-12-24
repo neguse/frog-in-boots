@@ -3,12 +3,10 @@
 // 影を落とさない描画 (DrawNoShadow) も足す。
 // 光や影などのオプションの型は lubx のもの (Renderer3dLight など) をそのまま使う。
 
-using System;
-using System.Collections.Generic;
 using Lub;
 using Lubx;
 
-public class R3d
+class R3d
 {
     /// <summary>差し替え shader が vertex と fragment の source の先頭に付ける、Renderer3d が渡す uniform の宣言 (static の mesh 用)。
     /// shader からは `r3d.mvp` のように読む。
@@ -55,7 +53,7 @@ public class R3d
 
     // --- 埋め込み shader (pncm / pncmw 頂点レイアウト契約) ------------------- 頂点は StructuredBuffer `verts` を LUB_VERTEX_ID で引く (vertex pulling)。
     // 構造体の並びと pad は Io.interleave_pncm / interleave_pncmw の float 列と一致させる (Mesh3d が作る buffer をそのまま読む)。
-    private static string pncmVerts = """
+    const string pncmVerts = """
 
         struct V {
           float3 pos;
@@ -71,7 +69,7 @@ public class R3d
 
         """;
 
-    private static string pncmwVerts = """
+    const string pncmwVerts = """
 
         struct V {
           float3 pos;
@@ -88,7 +86,7 @@ public class R3d
 
         """;
 
-    private static string litVsCommon = """
+    const string litVsCommon = """
 
         struct Uniforms {
           float4x4 mvp;
@@ -98,7 +96,7 @@ public class R3d
 
         """;
 
-    private static string litVsBody = """
+    const string litVsBody = """
 
         struct VSOut {
           float3 wn : TEXCOORD0;
@@ -111,70 +109,77 @@ public class R3d
 
         """;
 
-    private static string litStaticVs = litVsCommon
-        + """
-        };
-        ConstantBuffer<Uniforms> u;
+    // TODO(tcs): a field cannot start with a text that is put together: write it out, or make it a method
+    // TODO(tcs): a long text with values in it: is a list of its parts the best way to write it?
+    // TODO(tcs): give this list a name: [ … ] needs a place with a type
+    static string litStaticVs = [
+        litVsCommon,
+        "};\nConstantBuffer<Uniforms> u;",
+        pncmVerts,
+        litVsBody,
         """
-        + pncmVerts
-        + litVsBody
-        + """
 
-        [shader("vertex")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {
-          V i = verts[vid];
-          VSOut o;
-          float4 wp4 = mul(u.model, float4(i.pos, 1.0f));
-          o.pos = mul(u.mvp, float4(i.pos, 1.0f));
-          o.wn = mul(u.model, float4(i.normal, 0.0f)).xyz;
-          o.wp = wp4.xyz;
-          o.lpos = mul(u.light_mvp, wp4);
-          // 頂点色 / tint は sRGB authoring。
-          // ライティングは linear で行い AgX が display に戻す。
-          float3 srgb = i.color * u.tint.rgb;
-          o.albedo = float4(pow(srgb, float3(2.2f, 2.2f, 2.2f)), u.tint.a);
-          o.mr = i.mr;
-          return o;
-        }
+            [shader("vertex")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {
+              V i = verts[vid];
+              VSOut o;
+              float4 wp4 = mul(u.model, float4(i.pos, 1.0f));
+              o.pos = mul(u.mvp, float4(i.pos, 1.0f));
+              o.wn = mul(u.model, float4(i.normal, 0.0f)).xyz;
+              o.wp = wp4.xyz;
+              o.lpos = mul(u.light_mvp, wp4);
+              // 頂点色 / tint は sRGB authoring。
+              // ライティングは linear で行い AgX が display に戻す。
+              float3 srgb = i.color * u.tint.rgb;
+              o.albedo = float4(pow(srgb, float3(2.2f, 2.2f, 2.2f)), u.tint.a);
+              o.mr = i.mr;
+              return o;
+            }
 
-        """;
+            """,
+    ].Join("");
 
-    private static string litSkinnedVs = litVsCommon
-        + """
-          float4x4 bones[16];
-        };
-        ConstantBuffer<Uniforms> u;
+    // TODO(tcs): a field cannot start with a text that is put together: write it out, or make it a method
+    // TODO(tcs): a long text with values in it: is a list of its parts the best way to write it?
+    // TODO(tcs): give this list a name: [ … ] needs a place with a type
+    static string litSkinnedVs = [
+        litVsCommon,
         """
-        + pncmwVerts
-        + litVsBody
-        + """
+              float4x4 bones[16];
+            };
+            ConstantBuffer<Uniforms> u;
+            """,
+        pncmwVerts,
+        litVsBody,
+        """
 
-        [shader("vertex")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {
-          V i = verts[vid];
-          VSOut o;
-          int j0 = int(i.skin.x);
-          int j1 = int(i.skin.z);
-          float4 p4 = float4(i.pos, 1.0f);
-          float3 sp =
-              (mul(u.bones[j0], p4) * i.skin.y + mul(u.bones[j1], p4) * i.skin.w).xyz;
-          float3 sn = mul((float3x3)u.bones[j0], i.normal) * i.skin.y +
-                      mul((float3x3)u.bones[j1], i.normal) * i.skin.w;
-          float4 wp4 = mul(u.model, float4(sp, 1.0f));
-          o.pos = mul(u.mvp, float4(sp, 1.0f));
-          o.wn = mul(u.model, float4(sn, 0.0f)).xyz;
-          o.wp = wp4.xyz;
-          o.lpos = mul(u.light_mvp, wp4);
-          float3 srgb = i.color * u.tint.rgb;
-          o.albedo = float4(pow(srgb, float3(2.2f, 2.2f, 2.2f)), u.tint.a);
-          o.mr = i.mr;
-          return o;
-        }
+            [shader("vertex")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {
+              V i = verts[vid];
+              VSOut o;
+              int j0 = int(i.skin.x);
+              int j1 = int(i.skin.z);
+              float4 p4 = float4(i.pos, 1.0f);
+              float3 sp =
+                  (mul(u.bones[j0], p4) * i.skin.y + mul(u.bones[j1], p4) * i.skin.w).xyz;
+              float3 sn = mul((float3x3)u.bones[j0], i.normal) * i.skin.y +
+                          mul((float3x3)u.bones[j1], i.normal) * i.skin.w;
+              float4 wp4 = mul(u.model, float4(sp, 1.0f));
+              o.pos = mul(u.mvp, float4(sp, 1.0f));
+              o.wn = mul(u.model, float4(sn, 0.0f)).xyz;
+              o.wp = wp4.xyz;
+              o.lpos = mul(u.light_mvp, wp4);
+              float3 srgb = i.color * u.tint.rgb;
+              o.albedo = float4(pow(srgb, float3(2.2f, 2.2f, 2.2f)), u.tint.a);
+              o.mr = i.mr;
+              return o;
+            }
 
-        """;
+            """,
+    ].Join("");
 
     // 誘電体/金属の分岐は 23_crane_game 由来。
     // 光方向・環境光を uniform 化し、平行光成分に shadow を掛ける。
     // 出力は HDR (クランプしない)。
-    private static string litFs = """
+    const string litFs = """
 
         LUB_TEXTURE2D(shadow_map);
         struct FsU {
@@ -267,58 +272,68 @@ public class R3d
 
         """;
 
-    private static string shadowStaticVs = """
-
-        struct U {
-          float4x4 light_mvp;
-          float4x4 model;
-        };
-        ConstantBuffer<U> u;
+    // TODO(tcs): a field cannot start with a text that is put together: write it out, or make it a method
+    // TODO(tcs): a long text with values in it: is a list of its parts the best way to write it?
+    // TODO(tcs): give this list a name: [ … ] needs a place with a type
+    static string shadowStaticVs = [
         """
-        + pncmVerts
-        + """
-        struct VSOut {
-          float4 pos : SV_Position;
-        };
-        [shader("vertex")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {
-          V i = verts[vid];
-          VSOut o;
-          o.pos = mul(u.light_mvp, mul(u.model, float4(i.pos, 1.0f)));
-          return o;
-        }
 
-        """;
-
-    private static string shadowSkinnedVs = """
-
-        struct U {
-          float4x4 light_mvp;
-          float4x4 model;
-          float4x4 bones[16];
-        };
-        ConstantBuffer<U> u;
+            struct U {
+              float4x4 light_mvp;
+              float4x4 model;
+            };
+            ConstantBuffer<U> u;
+            """,
+        pncmVerts,
         """
-        + pncmwVerts
-        + """
-        struct VSOut {
-          float4 pos : SV_Position;
-        };
-        [shader("vertex")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {
-          V i = verts[vid];
-          VSOut o;
-          int j0 = int(i.skin.x);
-          int j1 = int(i.skin.z);
-          float4 p4 = float4(i.pos, 1.0f);
-          float3 sp =
-              (mul(u.bones[j0], p4) * i.skin.y + mul(u.bones[j1], p4) * i.skin.w).xyz;
-          o.pos = mul(u.light_mvp, mul(u.model, float4(sp, 1.0f)));
-          return o;
-        }
+            struct VSOut {
+              float4 pos : SV_Position;
+            };
+            [shader("vertex")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {
+              V i = verts[vid];
+              VSOut o;
+              o.pos = mul(u.light_mvp, mul(u.model, float4(i.pos, 1.0f)));
+              return o;
+            }
 
-        """;
+            """,
+    ].Join("");
+
+    // TODO(tcs): a field cannot start with a text that is put together: write it out, or make it a method
+    // TODO(tcs): a long text with values in it: is a list of its parts the best way to write it?
+    // TODO(tcs): give this list a name: [ … ] needs a place with a type
+    static string shadowSkinnedVs = [
+        """
+
+            struct U {
+              float4x4 light_mvp;
+              float4x4 model;
+              float4x4 bones[16];
+            };
+            ConstantBuffer<U> u;
+            """,
+        pncmwVerts,
+        """
+            struct VSOut {
+              float4 pos : SV_Position;
+            };
+            [shader("vertex")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {
+              V i = verts[vid];
+              VSOut o;
+              int j0 = int(i.skin.x);
+              int j1 = int(i.skin.z);
+              float4 p4 = float4(i.pos, 1.0f);
+              float3 sp =
+                  (mul(u.bones[j0], p4) * i.skin.y + mul(u.bones[j1], p4) * i.skin.w).xyz;
+              o.pos = mul(u.light_mvp, mul(u.model, float4(sp, 1.0f)));
+              return o;
+            }
+
+            """,
+    ].Join("");
 
     // depth-only pass には color attachment が無いので何も出力しない。
-    private static string shadowFs = """
+    const string shadowFs = """
 
         [shader("fragment")] void fs_main() {
         }
@@ -327,20 +342,19 @@ public class R3d
 
     // target 全面を覆う quad (pos, uv)。
     // clip y = +1 (target の先頭の行) が uv.y = 0 (source の先頭の行) なので、上下を変えずに写す。
-    private static List<float> fullQuad = new List<float>
-    {
+    static readonly List<float> fullQuad = [
         -1, -1, 0, 1,
          1, -1, 1, 1,
          1,  1, 1, 0,
         -1, -1, 0, 1,
          1,  1, 1, 0,
         -1,  1, 0, 0,
-    };
+    ];
 
     // SSAO: depth から view 位置を復元し、面法線は depth 微分から。
     // 半解像度。
     // カーネルは固定 12 サンプルの渦巻き (乱数なし = 決定的)。
-    private static string ssaoFs = """
+    const string ssaoFs = """
 
         LUB_TEXTURE2D(depth_tex);
         struct FsU {
@@ -391,7 +405,7 @@ public class R3d
         """;
 
     // bloom 抽出: soft-knee threshold。
-    private static string brightFs = """
+    const string brightFs = """
 
         LUB_TEXTURE2D(scene);
         struct FsU {
@@ -415,7 +429,7 @@ public class R3d
 
     // 縮小/拡大 (LINEAR サンプラ + 4 tap tent)。
     // up は ADDITIVE blend で描く。
-    private static string blitTentFs = """
+    const string blitTentFs = """
 
         LUB_TEXTURE2D(scene);
         struct FsU {
@@ -437,7 +451,7 @@ public class R3d
         """;
 
     // composite: scene * AO + bloom、fog、outline (どちらも opt-in、HDR 空間)。
-    private static string compositeFs = """
+    const string compositeFs = """
 
         LUB_TEXTURE2D(scene);
         LUB_TEXTURE2D(ao_tex);
@@ -488,7 +502,7 @@ public class R3d
 
     // FXAA (console 風の簡易版)。
     // LDR に対して。
-    private static string fxaaFs = """
+    const string fxaaFs = """
 
         LUB_TEXTURE2D(scene);
         struct FsU {
@@ -526,7 +540,7 @@ public class R3d
         """;
 
     // 素の blit (FXAA off 時の present)。
-    private static string presentFs = """
+    const string presentFs = """
 
         LUB_TEXTURE2D(scene);
         struct FSIn {
@@ -540,7 +554,7 @@ public class R3d
 
     // 画面への present 用。
     // quad を target の中の範囲 dst (clip の左, 下, 右, 上) に置く。
-    private static string presentVs = """
+    const string presentVs = """
 
         struct Q {
           float2 pos;
@@ -565,7 +579,7 @@ public class R3d
 
         """;
 
-    private static string quadVs = """
+    const string quadVs = """
 
         struct Q {
           float2 pos;
@@ -589,7 +603,7 @@ public class R3d
     // AgX (minimal fit)。
     // HDR → display。
     // exposure は stop (2^n)。
-    private static string tonemapFs = """
+    const string tonemapFs = """
 
         LUB_TEXTURE2D(scene);
         struct FsU {
@@ -653,16 +667,16 @@ public class R3d
     /// <summary>平行光源。
     /// `dir` は光へ向かうベクトル (正規化不要)。
     /// </summary>
-    public Renderer3dLight Light = new Renderer3dLight();
+    public Renderer3dLight Light = new Renderer3dLight { };
 
     /// <summary>hemispheric ambient の空色 (上) / 地面色 (下) と強度。
     /// </summary>
-    public Renderer3dSky Sky = new Renderer3dSky();
+    public Renderer3dSky Sky = new Renderer3dSky { };
 
     /// <summary>shadow map。
     /// `center`/`extent` は光のオルソ範囲 (world)。
     /// </summary>
-    public Renderer3dShadow Shadow = new Renderer3dShadow();
+    public Renderer3dShadow Shadow = new Renderer3dShadow { };
 
     /// <summary>露出 (stop)。
     /// +1 で 2 倍明るい。
@@ -671,21 +685,21 @@ public class R3d
 
     /// <summary>HDR クリア色 (背景)。
     /// </summary>
-    public Color Background = Color.Rgb(0.09f, 0.12f, 0.15f);
+    public Color Background = new Color(0.09f, 0.12f, 0.15f);
 
     /// <summary>SSAO (半解像度、depth 由来)。
     /// `radius` は view 空間。
     /// </summary>
-    public Renderer3dSsao Ssao = new Renderer3dSsao();
+    public Renderer3dSsao Ssao = new Renderer3dSsao { };
 
     /// <summary>bloom。
     /// `threshold` は HDR 輝度、`strength` は合成量。
     /// </summary>
-    public Renderer3dBloom Bloom = new Renderer3dBloom();
+    public Renderer3dBloom Bloom = new Renderer3dBloom { };
 
     /// <summary>ポスト AA (FXAA)。
     /// </summary>
-    public Renderer3dAa Aa = new Renderer3dAa();
+    public Renderer3dAa Aa = new Renderer3dAa { };
 
     /// <summary>8bit バンディング対策の triangular dither。
     /// </summary>
@@ -740,36 +754,31 @@ public class R3d
     /// </summary>
     public Mat4? ViewProj = null;
 
-    private string key;
-    private List<Renderer3dDrawCmd> draws = new List<Renderer3dDrawCmd>();
+    public required string Key;
+    List<Renderer3dDrawCmd> draws = [];
     // draws と同じ並びで、影の pass に入れるかどうか。
-    private List<bool> casts = new List<bool>();
-    private Mat4? view = null;
-    private Mat4? proj = null;
-    private Mat4? vp = null;
-    private Vec3 eye = new Vec3(0, 0, 0);
-    private BufferRef? quadBuf = null;
+    List<bool> casts = [];
+    Mat4? view = null;
+    Mat4? proj = null;
+    Mat4? vp = null;
+    Vec3 eye = new Vec3(0, 0, 0);
+    BufferRef? quadBuf = null;
     // Begin() が決めた描く範囲 (画面の px) と画面の大きさ
-    private int areaX = 0;
-    private int areaY = 0;
-    private int areaW = 0;
-    private int areaH = 0;
-    private int viewportW = 0;
-    private int viewportH = 0;
-
-    public R3d(string key)
-    {
-        this.key = key;
-    }
+    int areaX = 0;
+    int areaY = 0;
+    int areaW = 0;
+    int areaH = 0;
+    int viewportW = 0;
+    int viewportH = 0;
 
     /// <summary>Phys3d の pose (x,y,z,qx,qy,qz,qw) → model 行列。
     /// </summary>
-    public static Mat4 PoseMat(Pose3d pose)
+    public static Mat4 PoseMat(BodyState3d pose)
     {
         // box3d の quaternion と Quat.ToMat4 は同じ能動回転。
         // ここで共役や転置を挟むと物理と描画がずれる (tests/cs/TestRotationConvention.cs)
-        return Mat4.Translate(new Vec3(pose.X, pose.Y, pose.Z))
-            * new Quat(pose.Qx, pose.Qy, pose.Qz, pose.Qw).ToMat4();
+        return Mat4.Translate(pose.Position)
+            * pose.Rotation.ToMat4();
     }
 
     /// <summary>フレーム開始。
@@ -777,16 +786,16 @@ public class R3d
     /// </summary>
     public void Begin(Camera cam)
     {
-        var up = cam.Up ?? new Vec3(0, 1, 0);
-        var fov = cam.Fov ?? 60.0f;
-        var near = cam.Near ?? 0.1f;
-        var far = cam.Far ?? 100.0f;
-        Gfx.Size(out var w, out var h);
+        var up = cam.Up;
+        // TODO(tcs): Fov is in radians now
+        var fov = cam.Fov;
+        var near = cam.Near;
+        var far = cam.Far;
+        var (w, h) = Gfx.Size();
         viewportW = w;
         viewportH = h;
-        if (Viewport != null)
+        if (Viewport is { } area)
         {
-            var area = Viewport.Value;
             // 画面の外にはみ出す分は削る
             areaX = Math.Min(Math.Max(area.X, 0), w);
             areaY = Math.Min(Math.Max(area.Y, 0), h);
@@ -800,7 +809,7 @@ public class R3d
             areaW = w;
             areaH = h;
         }
-        var p = Mat4.PerspectiveLh(fov, (float)Math.Max(areaW, 1) / Math.Max(areaH, 1), near, far);
+        var p = Mat4.PerspectiveLh(MathUtil.Radians(fov), (float)Math.Max(areaW, 1) / Math.Max(areaH, 1), near, far);
         var v = Mat4.LookAtLh(cam.Eye, cam.Target, up);
         view = v;
         ViewProj = p * v;
@@ -808,39 +817,51 @@ public class R3d
         vp = p * v;
         eye = cam.Eye;
         // draws を空にする。
-        draws = new List<Renderer3dDrawCmd>();
-        casts = new List<bool>();
+        draws = [];
+        casts = [];
     }
 
     /// <summary>描画を記録する (実行は `End()`)。
     /// </summary>
-    public void Draw(Mesh3d? mesh, Mat4 model, Draw3dOpts? opts = null)
+    public void Draw(Mesh3d? meshOrNull, Mat4 model, Draw3dOptions? optsOrNull = null)
     {
-        if (mesh == null || !mesh.Ready())
+        if (meshOrNull is not { } mesh || !mesh.Ready())
             return;
-        var tint = Color.Rgb(1.0f, 1.0f, 1.0f, 1.0f);
+        var tint = new Color(1.0f, 1.0f, 1.0f, 1.0f);
         Blend? blend = null;
         List<float>? bones = null;
         ShaderRef? shader = null;
         Dictionary<string, TextureRef>? textures = null;
-        if (opts != null)
+        if (optsOrNull is { } opts)
         {
             var t = opts.Tint;
-            if (t != null)
-                tint = t.Value;
+            tint = t;
             blend = opts.Blend;
             bones = opts.Bones;
             shader = opts.Shader;
             textures = opts.Textures;
         }
-        draws.Add(new Renderer3dDrawCmd(mesh, model, tint, blend, bones,
-            shader, textures));
+        // TODO(tcs): Renderer3dDrawCmd is gone
+        // TODO(tcs): nothing shows that blend is there
+        // TODO(tcs): nothing shows that bones is there
+        // TODO(tcs): nothing shows that shader is there
+        // TODO(tcs): nothing shows that textures is there
+        draws.Add(new Renderer3dDrawCmd
+        {
+            Mesh = mesh,
+            Model = model,
+            Tint = tint,
+            Blend = blend ?? throw new Exception("no blend"),
+            Bones = bones ?? throw new Exception("no bones"),
+            Shader = shader ?? throw new Exception("no shader"),
+            Textures = textures ?? throw new Exception("no textures"),
+        });
         casts.Add(true);
     }
 
     /// <summary>描画を記録する。影を受けるが、影を落とさない。
     /// </summary>
-    public void DrawNoShadow(Mesh3d? mesh, Mat4 model, Draw3dOpts? opts = null)
+    public void DrawNoShadow(Mesh3d? mesh, Mat4 model, Draw3dOptions? opts = null)
     {
         int before = draws.Count;
         Draw(mesh, model, opts);
@@ -848,9 +869,9 @@ public class R3d
             casts[before] = false;
     }
 
-    private Mat4 LightMvp()
+    Mat4 LightMvp()
     {
-        var len = (float)Math.Sqrt(Light.Dir.X * Light.Dir.X
+        var len = Math.Sqrt(Light.Dir.X * Light.Dir.X
             + Light.Dir.Y * Light.Dir.Y + Light.Dir.Z * Light.Dir.Z);
         var inv = len > 1e-6f ? 1.0f / len : 1.0f;
         var dist = Shadow.Extent * 1.6f;
@@ -867,73 +888,69 @@ public class R3d
     }
 
     // mesh が null なら resolve は呼ばれないが、Bones.pack の契約 (resolve 非 null) を保つためダミーを渡す。
-    private static List<float> IdentityBones()
+    static List<float> IdentityBones()
     {
+        // TODO(tcs): the function takes the bone: bone => …, with bone.Name and bone.Pivot
         return Bones.Pack(null, (name, px, py, pz) => null);
     }
 
-    private void ShadowPass(Mat4 lmvp, ShaderRef shStatic, ShaderRef shSkinned,
+    void ShadowPass(Mat4 lmvp, ShaderRef shStatic, ShaderRef shSkinned,
         TextureRef shadowMap)
     {
-        Gfx.BeginPass(new PassOpts { DepthTarget = shadowMap, ClearDepth = 1.0f });
+        Gfx.BeginPass(new PassOptions { DepthTarget = shadowMap, ClearDepth = 1.0f });
         var bindings = passBindings;
         for (int i = 0; i < draws.Count; i++)
         {
             var d = draws[i];
-            if (d.Blend != null || !casts[i])
-                continue; // 半透明は影を落とさない
+            continue; // 半透明は影を落とさない
             var vb = d.Mesh.Vb;
+            // TODO(tcs): d.Mesh.Ib is always there now
             var ib = d.Mesh.Ib;
-            if (vb == null || ib == null)
-                continue;
-            bindings.Clear();
-            bindings.Set("verts", vb);
-            bindings.Set("indices", ib);
-            bindings.Set("light_mvp", lmvp);
-            bindings.Set("model", d.Model);
+            bindings =
+            [
+                new Binding("verts", vb),
+                new Binding("indices", ib),
+                new Binding("light_mvp", lmvp),
+                new Binding("model", d.Model),
+            ];
             if (d.Mesh.Skinned)
-                bindings.Set("bones", d.Bones ?? IdentityBones());
-            Gfx.Draw(d.Mesh.IndexCount, bindings, new DrawOpts
-            {
-                Shader = d.Mesh.Skinned ? shSkinned : shStatic,
-                Depth = true,
-                DepthWrite = true,
-                Cull = Gfx.Cull.None,
-            });
+                bindings.Add(new Binding("bones", d.Bones));
+            Gfx.Draw(d.Mesh.Skinned ? shSkinned : shStatic, d.Mesh.IndexCount, bindings,
+                new DrawOptions { Depth = true, DepthWrite = true, Cull = GfxCull.None });
         }
         Gfx.EndPass();
     }
 
-    private void SetLitUniforms(Bindings bindings, Renderer3dDrawCmd d,
+    void SetLitUniforms(List<Binding> bindings, Renderer3dDrawCmd d,
         Mat4 vp, Mat4 lmvp, float texel)
     {
-        bindings.Set("mvp", vp * d.Model);
-        bindings.Set("model", d.Model);
-        bindings.Set("light_mvp", lmvp);
+        bindings.Add(new Binding("mvp", vp * d.Model));
+        bindings.Add(new Binding("model", d.Model));
+        bindings.Add(new Binding("light_mvp", lmvp));
         // binding は draw の時点の中身を読むので、draw ごとの値は同じ List を書き換えて渡す
         tintTable[0] = d.Tint.R;
         tintTable[1] = d.Tint.G;
         tintTable[2] = d.Tint.B;
         tintTable[3] = d.Tint.A;
-        bindings.Set("tint", tintTable);
-        bindings.Set("light_dir", LightDirTable());
-        bindings.Set("light_col", new Vec4(Light.Color.R * Light.Intensity,
+        bindings.Add(new Binding("tint", tintTable));
+        bindings.Add(new Binding("light_dir", LightDirTable()));
+        bindings.Add(new Binding("light_col", new Vec4(Light.Color.R * Light.Intensity,
             Light.Color.G * Light.Intensity,
-            Light.Color.B * Light.Intensity, 0.0f));
-        bindings.Set("sky_col", new Vec4(Sky.Top.R, Sky.Top.G, Sky.Top.B, Sky.Intensity));
-        bindings.Set("ground_col", new Vec4(Sky.Bottom.R, Sky.Bottom.G, Sky.Bottom.B, 0.0f));
-        bindings.Set("cam_pos", new Vec4(eye.X, eye.Y, eye.Z, 0.0f));
-        bindings.Set("shadow_p", new Vec4(texel, Shadow.Bias, Shadow.Enabled ? 1.0f : 0.0f, 0.0f));
+            Light.Color.B * Light.Intensity, 0.0f)));
+        bindings.Add(new Binding("sky_col", new Vec4(Sky.Top.R, Sky.Top.G, Sky.Top.B, Sky.Intensity)));
+        bindings.Add(new Binding("ground_col", new Vec4(Sky.Bottom.R, Sky.Bottom.G, Sky.Bottom.B, 0.0f)));
+        bindings.Add(new Binding("cam_pos", new Vec4(eye.X, eye.Y, eye.Z, 0.0f)));
+        bindings.Add(new Binding("shadow_p", new Vec4(texel, Shadow.Bias, Shadow.Enabled ? 1.0f : 0.0f, 0.0f)));
         if (d.Mesh.Skinned)
-            bindings.Set("bones", d.Bones ?? IdentityBones());
+            bindings.Add(new Binding("bones", d.Bones));
     }
 
-    private readonly List<float> tintTable = new List<float> { 1.0f, 1.0f, 1.0f, 1.0f };
-    private readonly List<float> lightDirTable = new List<float> { 0.0f, 0.0f, 0.0f, 0.0f };
+    List<float> tintTable = [1.0f, 1.0f, 1.0f, 1.0f];
+    List<float> lightDirTable = [0.0f, 0.0f, 0.0f, 0.0f];
 
-    private List<float> LightDirTable()
+    List<float> LightDirTable()
     {
-        var len = (float)Math.Sqrt(Light.Dir.X * Light.Dir.X
+        var len = Math.Sqrt(Light.Dir.X * Light.Dir.X
             + Light.Dir.Y * Light.Dir.Y + Light.Dir.Z * Light.Dir.Z);
         var inv = len > 1e-6f ? 1.0f / len : 1.0f;
         lightDirTable[0] = Light.Dir.X * inv;
@@ -943,30 +960,23 @@ public class R3d
     }
 
     // target 全面に 1 パス描く。
-    private void Blit(TextureRef target, ShaderRef shader,
-        Bindings bindings, Gfx.LoadAction? load = null,
+    void Blit(TextureRef target, ShaderRef shader,
+        List<Binding> bindings, GfxLoadAction? loadOrNull = null,
         Blend? blend = null)
     {
-        var fq = quadBuf;
-        if (fq == null)
+        if (quadBuf is not { } fq)
             return;
-        var opts = new PassOpts { Target = target };
-        if (load != null)
+        var opts = new PassOptions { Target = target };
+        if (loadOrNull is { } load)
             opts.Load = load;
         Gfx.BeginPass(opts);
-        bindings.Set("verts", fq);
-        Gfx.Draw(6, bindings, new DrawOpts
-        {
-            Shader = shader,
-            Depth = false,
-            Cull = Gfx.Cull.None,
-            Blend = blend,
-        });
+        bindings.Add(new Binding("verts", fq));
+        Gfx.Draw(shader, 6, bindings, new DrawOptions { Depth = false, Cull = GfxCull.None, Blend = blend });
         Gfx.EndPass();
     }
 
     // draw と pass ごとに Clear して使い回す。
-    private readonly Bindings passBindings = new Bindings();
+    List<Binding> passBindings = [];
 
     /// <summary>記録した draw 列を実行して swapchain まで出し、draw 列を空にする。
     /// </summary>
@@ -974,16 +984,14 @@ public class R3d
     {
         Render();
         // 描いた命令は次の frame に持ち越さない (持ち越すと、状態の控えがそれを生かし続ける)
-        draws = new List<Renderer3dDrawCmd>();
-        casts = new List<bool>();
+        draws = [];
+        casts = [];
     }
 
-    private void Render()
+    void Render()
     {
-        if (this.vp == null || this.proj == null)
+        if (this.vp is not { } vp || this.proj is not { } proj)
             return;
-        var vp = this.vp.Value;
-        var proj = this.proj.Value;
         // 中の絵は描く範囲の大きさ
         int w = areaW;
         int h = areaH;
@@ -991,35 +999,27 @@ public class R3d
             return;
         var rtVer = w * 65536 + h;
 
-        var litStatic = Gfx.UseShader(key + "/lit_s", litStaticVs, litFs, 1);
-        var litSkinned = Gfx.UseShader(key + "/lit_k", litSkinnedVs, litFs, 1);
-        var shStatic = Gfx.UseShader(key + "/sh_s", shadowStaticVs, shadowFs, 1);
-        var shSkinned = Gfx.UseShader(key + "/sh_k", shadowSkinnedVs, shadowFs, 1);
+        var litStatic = Gfx.UseShader($"{Key}/lit_s", litStaticVs, litFs);
+        var litSkinned = Gfx.UseShader($"{Key}/lit_k", litSkinnedVs, litFs);
+        var shStatic = Gfx.UseShader($"{Key}/sh_s", shadowStaticVs, shadowFs);
+        var shSkinned = Gfx.UseShader($"{Key}/sh_k", shadowSkinnedVs, shadowFs);
         // tonemapFs は lubx から書き換えたので版を分ける (同じ key で中身を変えたら版を上げる)。
-        var tonemap = Gfx.UseShader(key + "/tm", quadVs, tonemapFs, 3);
-        var ssaoSh = Gfx.UseShader(key + "/ssao", quadVs, ssaoFs, 1);
-        var brightSh = Gfx.UseShader(key + "/br", quadVs, brightFs, 1);
-        var tentSh = Gfx.UseShader(key + "/tent", quadVs, blitTentFs, 1);
-        var compSh = Gfx.UseShader(key + "/comp", quadVs, compositeFs, 1);
-        var fxaaSh = Gfx.UseShader(key + "/fxaa", presentVs, fxaaFs, 2);
-        var presentSh = Gfx.UseShader(key + "/pr", presentVs, presentFs, 2);
-        if (litStatic == null || litSkinned == null || shStatic == null
-            || shSkinned == null || tonemap == null || ssaoSh == null
-            || brightSh == null || tentSh == null || compSh == null
-            || fxaaSh == null || presentSh == null)
-            return;
+        var tonemap = Gfx.UseShader($"{Key}/tm", quadVs, tonemapFs);
+        var ssaoSh = Gfx.UseShader($"{Key}/ssao", quadVs, ssaoFs);
+        var brightSh = Gfx.UseShader($"{Key}/br", quadVs, brightFs);
+        var tentSh = Gfx.UseShader($"{Key}/tent", quadVs, blitTentFs);
+        var compSh = Gfx.UseShader($"{Key}/comp", quadVs, compositeFs);
+        var fxaaSh = Gfx.UseShader($"{Key}/fxaa", presentVs, fxaaFs);
+        var presentSh = Gfx.UseShader($"{Key}/pr", presentVs, presentFs);
 
-        var hdr = Gfx.UseTexture(key + "/hdr", w, h, Gfx.PixelFormat.Rgba16f, null, rtVer,
-            new TextureOpts { Target = true, Filter = Gfx.Filter.Linear, Wrap = Gfx.Wrap.Clamp });
-        var depth = Gfx.UseTexture(key + "/depth", w, h, Gfx.PixelFormat.Depth32f, null,
-            rtVer, new TextureOpts { Target = true, Wrap = Gfx.Wrap.Clamp });
-        var shadowMap = Gfx.UseTexture(key + "/sm", Shadow.Size, Shadow.Size,
-            Gfx.PixelFormat.Depth32f, null, Shadow.Size,
-            new TextureOpts { Target = true, Wrap = Gfx.Wrap.Clamp });
-        var quad = Gfx.UseBuffer(key + "/quad", Gfx.BufferType.Storage, fullQuad, 2);
+        var hdr = Gfx.UseTextureEmpty($"{Key}/hdr", w, h, GfxPixelFormat.Rgba16f,
+            new TextureOptions { Target = true, Filter = GfxFilter.Linear, Wrap = GfxWrap.Clamp });
+        var depth = Gfx.UseTextureEmpty($"{Key}/depth", w, h, GfxPixelFormat.Depth32f, new TextureOptions { Target = true, Wrap = GfxWrap.Clamp });
+        var shadowMap = Gfx.UseTextureEmpty($"{Key}/sm", Shadow.Size, Shadow.Size,
+            GfxPixelFormat.Depth32f,
+            new TextureOptions { Target = true, Wrap = GfxWrap.Clamp });
+        var quad = Gfx.UseBuffer($"{Key}/quad", fullQuad, 2);
         quadBuf = quad;
-        if (hdr == null || depth == null || shadowMap == null || quad == null)
-            return;
 
         var lmvp = LightMvp();
         if (Shadow.Enabled)
@@ -1027,18 +1027,11 @@ public class R3d
         var texel = 1.0f / Shadow.Size;
 
         // forward pass (HDR)
-        Gfx.BeginPass(new PassOpts
-        {
+        Gfx.BeginPass(new PassOptions {
             Target = hdr,
             DepthTarget = depth,
             // background も sRGB authoring → linear で HDR に置く
-            ClearColor = new float[]
-            {
-                (float)Math.Pow(Background.R, 2.2f),
-                (float)Math.Pow(Background.G, 2.2f),
-                (float)Math.Pow(Background.B, 2.2f),
-                1.0f,
-            },
+            ClearColor = new Color(Math.Pow(Background.R, 2.2f), Math.Pow(Background.G, 2.2f), Math.Pow(Background.B, 2.2f)),
             ClearDepth = 1.0f,
         });
         // opaque → blend の順
@@ -1046,55 +1039,49 @@ public class R3d
         {
             foreach (var d in draws)
             {
-                bool isBlend = d.Blend != null;
+                // TODO(tcs): this is always true now
+                bool isBlend = true;
                 if ((phase == 0) == isBlend)
                     continue;
                 var vb = d.Mesh.Vb;
+                // TODO(tcs): d.Mesh.Ib is always there now
                 var ib = d.Mesh.Ib;
-                if (vb == null || ib == null)
-                    continue;
-                var shader = d.Shader
-                    ?? (d.Mesh.Skinned ? litSkinned : litStatic);
+                var shader = d.Shader;
                 var bindings = passBindings;
-                bindings.Clear();
-                bindings.Set("verts", vb);
-                bindings.Set("indices", ib);
-                bindings.Set("shadow_map", shadowMap);
+                bindings = [new Binding("verts", vb), new Binding("indices", ib), new Binding("shadow_map", shadowMap)];
                 SetLitUniforms(bindings, d, vp, lmvp, texel);
-                if (d.Textures != null)
-                {
-                    foreach (var kv in d.Textures)
-                        bindings.Set(kv.Key, kv.Value);
-                }
-                Gfx.Draw(d.Mesh.IndexCount, bindings, new DrawOpts
-                {
-                    Shader = shader,
+                var textures = d.Textures;
+                foreach (var (key, value) in textures.Pairs())
+                        bindings.Add(new Binding(key, value));
+                Gfx.Draw(shader, d.Mesh.IndexCount, bindings,
+                    new DrawOptions {
                     Depth = true,
                     DepthWrite = !isBlend,
-                    Cull = Gfx.Cull.None,
+                    Cull = GfxCull.None,
                     Blend = d.Blend,
                 });
             }
         }
         Gfx.EndPass();
 
-        var projP = new List<float>
-            { proj.M00, proj.M11, proj.M22, proj.M23 };
+        List<float> projP = [proj.M00, proj.M11, proj.M22, proj.M23];
 
         // SSAO (半解像度)
-        TextureRef? aoTex = null;
+        TextureRef? aoTexOrNull = null;
         if (Ssao.Enabled)
         {
             int aw = w / 2;
             int ah = h / 2;
-            aoTex = Gfx.UseTexture(key + "/ao", aw, ah, Gfx.PixelFormat.R8, null, rtVer,
-                new TextureOpts { Target = true, Filter = Gfx.Filter.Linear, Wrap = Gfx.Wrap.Clamp });
-            if (aoTex != null)
+            // TODO(tcs): the version rtVer is gone: UseTextureEmpty keeps what is in it until the size changes
+            var aoTex = Gfx.UseTextureEmpty($"{Key}/ao", aw, ah, GfxPixelFormat.R8,
+                new TextureOptions { Target = true, Filter = GfxFilter.Linear, Wrap = GfxWrap.Clamp });
+            aoTexOrNull = aoTex;
+            if (aoTexOrNull != null)
             {
                 passBindings.Clear();
-                passBindings.Set("depth_tex", depth);
-                passBindings.Set("pp", projP);
-                passBindings.Set("ao_p", new Vec4(Ssao.Radius, Ssao.Strength, 1.0f / aw, 1.0f / ah));
+                passBindings.Add(new Binding("depth_tex", depth));
+                passBindings.Add(new Binding("pp", projP));
+                passBindings.Add(new Binding("ao_p", new Vec4(Ssao.Radius, Ssao.Strength, 1.0f / aw, 1.0f / ah)));
                 Blit(aoTex, ssaoSh, passBindings);
             }
         }
@@ -1104,9 +1091,9 @@ public class R3d
         if (Bloom.Enabled)
         {
             int levels = 4;
-            var texs = new List<TextureRef>();
-            var ws = new List<int>();
-            var hs = new List<int>();
+            List<TextureRef> texs = [];
+            List<int> ws = [];
+            List<int> hs = [];
             int bw = w;
             int bh = h;
             for (int li = 0; li < levels; li++)
@@ -1115,11 +1102,9 @@ public class R3d
                 bh = bh / 2;
                 if (bw < 8 || bh < 8)
                     break;
-                var t = Gfx.UseTexture(key + "/bl" + li, bw, bh, Gfx.PixelFormat.Rgba16f,
-                    null, rtVer,
-                    new TextureOpts { Target = true, Filter = Gfx.Filter.Linear, Wrap = Gfx.Wrap.Clamp });
-                if (t == null)
-                    break;
+                // TODO(tcs): the version rtVer is gone: UseTextureEmpty keeps what is in it until the size changes
+                var t = Gfx.UseTextureEmpty($"{Key}/bl{li}", bw, bh, GfxPixelFormat.Rgba16f,
+                    new TextureOptions { Target = true, Filter = GfxFilter.Linear, Wrap = GfxWrap.Clamp });
                 ws.Add(bw);
                 hs.Add(bh);
                 texs.Add(t);
@@ -1127,23 +1112,23 @@ public class R3d
             if (texs.Count > 0)
             {
                 passBindings.Clear();
-                passBindings.Set("scene", hdr);
-                passBindings.Set("bl", new Vec4(Bloom.Threshold, 0.5f, 0.0f, 0.0f));
+                passBindings.Add(new Binding("scene", hdr));
+                passBindings.Add(new Binding("bl", new Vec4(Bloom.Threshold, 0.5f, 0.0f, 0.0f)));
                 Blit(texs[0], brightSh, passBindings);
                 for (int li = 1; li < texs.Count; li++)
                 {
                     passBindings.Clear();
-                    passBindings.Set("scene", texs[li - 1]);
-                    passBindings.Set("st", new Vec4(1.0f / ws[li - 1], 1.0f / hs[li - 1], 1.0f, 0.0f));
+                    passBindings.Add(new Binding("scene", texs[li - 1]));
+                    passBindings.Add(new Binding("st", new Vec4(1.0f / ws[li - 1], 1.0f / hs[li - 1], 1.0f, 0.0f)));
                     Blit(texs[li], tentSh, passBindings);
                 }
                 int j = texs.Count - 1;
                 while (j > 0)
                 {
                     passBindings.Clear();
-                    passBindings.Set("scene", texs[j]);
-                    passBindings.Set("st", new Vec4(1.0f / ws[j], 1.0f / hs[j], 0.7f, 0.0f));
-                    Blit(texs[j - 1], tentSh, passBindings, Gfx.LoadAction.Load, Blends.Additive);
+                    passBindings.Add(new Binding("scene", texs[j]));
+                    passBindings.Add(new Binding("st", new Vec4(1.0f / ws[j], 1.0f / hs[j], 0.7f, 0.0f)));
+                    Blit(texs[j - 1], tentSh, passBindings, GfxLoadAction.Load, Blends.Additive);
                     j--;
                 }
                 bloomTex = texs[0];
@@ -1151,52 +1136,31 @@ public class R3d
         }
 
         // composite (AO 乗算 + bloom 加算 + fog / outline)
-        var post = Gfx.UseTexture(key + "/post", w, h, Gfx.PixelFormat.Rgba16f, null,
-            rtVer, new TextureOpts { Target = true, Filter = Gfx.Filter.Linear, Wrap = Gfx.Wrap.Clamp });
-        if (post == null)
-            return;
-        var fog = this.Fog;
-        var outline = this.Outline;
-        bool fogOn = fog != null;
-        bool olOn = outline != null;
+        var post = Gfx.UseTextureEmpty($"{Key}/post", w, h, GfxPixelFormat.Rgba16f, new TextureOptions { Target = true, Filter = GfxFilter.Linear, Wrap = GfxWrap.Clamp });
+        var fogOrNull = Fog;
+        var outlineOrNull = Outline;
+        bool fogOn = fogOrNull != null;
+        bool olOn = outlineOrNull != null;
         passBindings.Clear();
-        passBindings.Set("scene", hdr);
-        passBindings.Set("ao_tex", aoTex ?? hdr);
-        passBindings.Set("bloom_tex", bloomTex ?? hdr);
-        passBindings.Set("depth_tex", depth);
-        passBindings.Set("pp", projP);
-        passBindings.Set("en", new Vec4(aoTex != null ? 1.0f : 0.0f, bloomTex != null ? Bloom.Strength : 0.0f, fogOn ? 1.0f : 0.0f, olOn ? 1.0f : 0.0f));
-        passBindings.Set("fog_col", fog != null
-                    ? new List<float>
-                    {
-                        (float)Math.Pow(fog.Color.R, 2.2f),
-                        (float)Math.Pow(fog.Color.G, 2.2f),
-                        (float)Math.Pow(fog.Color.B, 2.2f),
-                        fog.Density,
-                    }
-                    : new List<float> { 0.0f, 0.0f, 0.0f, 0.0f });
-        passBindings.Set("ol", outline != null
-                    ? new List<float>
-                    {
-                        (float)Math.Pow(outline.Color.R, 2.2f),
-                        (float)Math.Pow(outline.Color.G, 2.2f),
-                        (float)Math.Pow(outline.Color.B, 2.2f),
-                        outline.Threshold,
-                    }
-                    : new List<float> { 0.0f, 0.0f, 0.0f, 1.0f });
-        passBindings.Set("px", new Vec4(1.0f / w, 1.0f / h, 0.0f, 0.0f));
+        passBindings.Add(new Binding("scene", hdr));
+        passBindings.Add(new Binding("ao_tex", aoTexOrNull ?? hdr));
+        passBindings.Add(new Binding("bloom_tex", bloomTex ?? hdr));
+        passBindings.Add(new Binding("depth_tex", depth));
+        passBindings.Add(new Binding("pp", projP));
+        passBindings.Add(new Binding("en", new Vec4(aoTexOrNull != null ? 1.0f : 0.0f, bloomTex != null ? Bloom.Strength : 0.0f, fogOn ? 1.0f : 0.0f, olOn ? 1.0f : 0.0f)));
+        passBindings.Add(new Binding("fog_col", fogOrNull is { } fog ? new Vec4(Math.Pow(fog.Color.R, 2.2f), Math.Pow(fog.Color.G, 2.2f), Math.Pow(fog.Color.B, 2.2f), fog.Density) : new Vec4(0.0f, 0.0f, 0.0f, 0.0f)));
+        passBindings.Add(new Binding("ol", outlineOrNull is { } outline ? new Vec4(Math.Pow(outline.Color.R, 2.2f), Math.Pow(outline.Color.G, 2.2f), Math.Pow(outline.Color.B, 2.2f), outline.Threshold) : new Vec4(0.0f, 0.0f, 0.0f, 1.0f)));
+        passBindings.Add(new Binding("px", new Vec4(1.0f / w, 1.0f / h, 0.0f, 0.0f)));
         Blit(post, compSh, passBindings);
 
         // tonemap (+vignette +dither) → LDR
-        var ldr = Gfx.UseTexture(key + "/ldr", w, h, Gfx.PixelFormat.Rgba8, null, rtVer,
-            new TextureOpts { Target = true, Filter = Gfx.Filter.Linear, Wrap = Gfx.Wrap.Clamp });
-        if (ldr == null)
-            return;
+        var ldr = Gfx.UseTextureEmpty($"{Key}/ldr", w, h, GfxPixelFormat.Rgba8,
+            new TextureOptions { Target = true, Filter = GfxFilter.Linear, Wrap = GfxWrap.Clamp });
         passBindings.Clear();
-        passBindings.Set("scene", post);
-        passBindings.Set("grade", new Vec4(Exposure, Vignette, Dither ? 1.0f : 0.0f, h));
-        passBindings.Set("look", new Vec4(BlackEv, WhiteEv, Saturation, Contrast));
-        passBindings.Set("fx", new Vec4(Chroma, Flash, Desaturate, 0.0f));
+        passBindings.Add(new Binding("scene", post));
+        passBindings.Add(new Binding("grade", new Vec4(Exposure, Vignette, Dither ? 1.0f : 0.0f, h)));
+        passBindings.Add(new Binding("look", new Vec4(BlackEv, WhiteEv, Saturation, Contrast)));
+        passBindings.Add(new Binding("fx", new Vec4(Chroma, Flash, Desaturate, 0.0f)));
         Blit(ldr, tonemap, passBindings);
 
         // FXAA (or 素通し) → swapchain の描く範囲
@@ -1204,27 +1168,28 @@ public class R3d
             1.0f - (float)(areaY + h) / viewportH * 2.0f,
             (float)(areaX + w) / viewportW * 2.0f - 1.0f,
             1.0f - (float)areaY / viewportH * 2.0f);
-        var present = new PassOpts { Target = Gfx.MainTex };
+        var present = new PassOptions { Target = Gfx.MainTex };
         if (Viewport != null)
-            present.Load = Gfx.LoadAction.Load;
+            present.Load = GfxLoadAction.Load;
         if (DebugView != null)
         {
-            TextureRef? dbg = DebugView switch
+            TextureRef? dbgOrNull = DebugView switch
             {
-                "ao" => aoTex,
+                "ao" => aoTexOrNull,
                 "bloom" => bloomTex,
                 "hdr" => hdr,
                 _ => null,
             };
-            if (dbg != null)
+            if (dbgOrNull is { } dbg)
             {
                 Gfx.BeginPass(present);
-                var bindings = new Bindings();
-                bindings.Set("verts", quad);
-                bindings.Set("dst", dst);
-                bindings.Set("scene", dbg);
-                Gfx.Draw(6, bindings,
-                    new DrawOpts { Shader = presentSh, Depth = false, Cull = Gfx.Cull.None });
+                Gfx.Draw(presentSh, 6,
+                    [
+                        new Binding("verts", quad),
+                        new Binding("dst", dst),
+                        new Binding("scene", dbg),
+                    ],
+                    new DrawOptions { Depth = false, Cull = GfxCull.None });
                 Gfx.EndPass();
                 return;
             }
@@ -1232,21 +1197,24 @@ public class R3d
         Gfx.BeginPass(present);
         if (Aa.Enabled)
         {
-            var bindings = new Bindings();
-            bindings.Set("verts", quad);
-            bindings.Set("dst", dst);
-            bindings.Set("scene", ldr);
-            bindings.Set("px", new Vec4(1.0f / w, 1.0f / h, 0.0f, 0.0f));
-            Gfx.Draw(6, bindings, new DrawOpts { Shader = fxaaSh, Depth = false, Cull = Gfx.Cull.None });
+            Gfx.Draw(fxaaSh, 6,
+                [
+                    new Binding("verts", quad),
+                    new Binding("dst", dst),
+                    new Binding("scene", ldr),
+                    new Binding("px", new Vec4(1.0f / w, 1.0f / h, 0.0f, 0.0f)),
+                ],
+                new DrawOptions { Depth = false, Cull = GfxCull.None });
         }
         else
         {
-            var bindings = new Bindings();
-            bindings.Set("verts", quad);
-            bindings.Set("dst", dst);
-            bindings.Set("scene", ldr);
-            Gfx.Draw(6, bindings,
-                new DrawOpts { Shader = presentSh, Depth = false, Cull = Gfx.Cull.None });
+            Gfx.Draw(presentSh, 6,
+                [
+                    new Binding("verts", quad),
+                    new Binding("dst", dst),
+                    new Binding("scene", ldr),
+                ],
+                new DrawOptions { Depth = false, Cull = GfxCull.None });
         }
         Gfx.EndPass();
     }

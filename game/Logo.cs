@@ -6,33 +6,32 @@
 //
 // どの SpriteBatch にも、どの大きさでも描けるよう、中心と上端と倍率を受ける。
 
-using System;
-using System.Collections.Generic;
 using Lub;
 using Lubx;
 
-public static class Logo
+static class Logo
 {
     const string FontPath = "data/fonts/BebasNeue-Regular.ttf";
     const float Px = 200.0f;
     // Bebas Neue の大文字の高さ (em に対する割合)
     const float Cap = 0.7f;
 
-    static Lettering? type;
+    static Lettering? type = null;
 
     public static void Load()
     {
-        type ??= new Lettering("tth/logo", FontPath, Px, 1024);
-        type.Ensure();
+        var t = type ?? Lettering.Make("tth/logo", FontPath, Px, 1024);
+        type = t;
+        t.Ensure();
     }
 
-    static Color Rgb(int rgb, float a) => Color.Rgb(((rgb >> 16) & 0xFF) / 255.0f, ((rgb >> 8) & 0xFF) / 255.0f, (rgb & 0xFF) / 255.0f, a);
+    static Color Rgb(int rgb, float a) => new Color(((rgb >> 16) & 0xFF) / 255.0f, ((rgb >> 8) & 0xFF) / 255.0f, (rgb & 0xFF) / 255.0f, a);
 
     // cx は中心、top は FROG の上端、s は倍率 (1 で FROG の文字の高さが 140 px)、grow は BOOTS の伸び (0..1 で、1 を超えてもよい)、a は不透明度。
     // 描いた BOOTS のベースラインの y を返す。
     public static float Draw(SpriteBatch b, float cx, float top, float s, float grow, float a)
     {
-        var t = type!;
+        var t = type ?? throw new Exception("no type");
         float cap = Px * Cap * s;
         var ink = Rgb(Models.Ink, a);
         var gold = Rgb(Models.Gold, a);
@@ -76,7 +75,7 @@ public static class Logo
     // 縁取りした大きな 1 行。横を sx 倍、縦を sy 倍にして弾ませる (褒め言葉)。baseline はベースライン、px は文字の em の大きさ。
     public static void Pop(SpriteBatch b, string text, float cx, float baseline, float px, float sx, float sy, Color fill, Color edge)
     {
-        var t = type!;
+        var t = type ?? throw new Exception("no type");
         float scx = px / Px * sx;
         float scy = px / Px * sy;
         float w = t.Width(text, scx);
@@ -87,7 +86,7 @@ public static class Logo
         for (int i = 0; i < 8; i++)
         {
             float ang = 0.785398f * i;
-            t.DrawStretch(b, text, x + (float)Math.Cos(ang) * o, y + (float)Math.Sin(ang) * o, scx, scy, edge);
+            t.DrawStretch(b, text, x + Math.Cos(ang) * o, y + Math.Sin(ang) * o, scx, scy, edge);
         }
         t.DrawStretch(b, text, x + o * 0.6f, y + o * 1.6f, scx, scy, edge);
         t.DrawStretch(b, text, x, y, scx, scy, fill);
@@ -96,7 +95,7 @@ public static class Logo
     // 副題などの小さな 1 行 (ロゴと同じ書体)。cy はベースライン、px は文字の em の大きさ。
     public static void Line(SpriteBatch b, string text, float cx, float baseline, float px, Color c)
     {
-        var t = type!;
+        var t = type ?? throw new Exception("no type");
         float sc = px / Px;
         float w = t.Width(text, sc);
         t.DrawStretch(b, text, cx - w * 0.5f, baseline, sc, sc, c);

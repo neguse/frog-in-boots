@@ -2,27 +2,24 @@
 // 光の向きと色、空の環境光、ホリゾントの色、奥の壁の太陽 (青い時間は月) を、時刻の鍵の間で補間する。
 // 遊ぶ面の読みやすさを保つため、青い時間でも黒いトゲと文字が読める明るさに止める。
 
-using System;
-using System.Collections.Generic;
 using Lub;
 using Lubx;
 
-public readonly record struct DayKey(
+record struct DayKey(
     float T,
     Vec3 LightDir, Vec3 LightColor, float LightIntensity,
     Vec3 SkyTop, Vec3 SkyBottom, float SkyIntensity,
     Vec3 Paper,
     Vec3 SunPos, Vec3 SunColor, float SunSize);
 
-public static class Day
+static class Day
 {
     // 一日の長さ (秒)。これを過ぎるとまた夜明けに戻る。
     public const float Length = 200.0f;
     // 題名の画面の時刻 (夜明け)。始めた直後と同じ時刻にして、色が飛ばないようにする。
     public const float TitleTime = 0.0f;
 
-    static List<DayKey> keys = new List<DayKey>
-    {
+    static readonly List<DayKey> keys = [
         // 夜明け: 左の低い桃色の光
         new DayKey(0.0f, new Vec3(-0.9f, 0.45f, -0.5f), new Vec3(1.0f, 0.78f, 0.64f), 1.9f,
             new Vec3(0.78f, 0.82f, 1.0f), new Vec3(1.0f, 0.86f, 0.82f), 0.95f,
@@ -43,7 +40,7 @@ public static class Day
         new DayKey(160.0f, new Vec3(0.5f, 0.8f, -0.6f), new Vec3(0.62f, 0.68f, 1.0f), 1.3f,
             new Vec3(0.55f, 0.6f, 0.85f), new Vec3(0.62f, 0.58f, 0.72f), 0.95f,
             new Vec3(0.66f, 0.7f, 0.88f), new Vec3(-5.0f, 11.5f, 7.3f), new Vec3(1.3f, 1.35f, 1.6f), 0.9f),
-    };
+    ];
 
     static float Smooth(float t) => t * t * (3.0f - 2.0f * t);
 

@@ -1,96 +1,104 @@
 // lubx の Text を写し、横と縦を別の倍率で描く DrawStretch を足したもの (ロゴの、縦に伸びる文字に使う)。
 // atlas の枠 (TextGlyph / TextPage) は lubx のものをそのまま使う。
 
-using System;
-using System.Collections.Generic;
 using Lub;
 using Lubx;
 
-public class Lettering
+class Lettering
 {
     /// <summary>1em のピクセル数 (コンストラクタ指定)。
     /// </summary>
-    public float Px;
+    public required float Px;
 
     /// <summary>ベースラインから上端まで (px、正)。
     /// 読み取り専用。
     /// </summary>
-    public float Ascent;
+    public float Ascent = 0;
 
     /// <summary>ベースラインから下端まで (px、負)。
     /// 読み取り専用。
     /// </summary>
-    public float Descent;
+    public float Descent = 0;
 
     /// <summary>行送り (px)。
     /// 読み取り専用。
     /// </summary>
-    public float LineHeight;
+    public float LineHeight = 0;
 
-    private string ttfPath;
-    private string key;
+    public required string TtfPath;
+    public required string Key;
     // atlas は一辺 PageSize までの page に分ける (glyph を足したときの upload を page 1 枚分にする)
-    private const int PageSize = 256;
-    private int pageSize;
-    private int maxPages;
-    private List<TextPage> pages = new List<TextPage>();
-    private Dictionary<int, TextGlyph> glyphs =
-        new Dictionary<int, TextGlyph>();
-    private Dictionary<int, bool> missing = new Dictionary<int, bool>();
+    const int PageSize = 256;
+    public required int PageSizeValue;
+    public required int MaxPages;
+    List<TextPage> pages = [];
+    Dictionary<int, TextGlyph> glyphs =
+        [];
+    Dictionary<int, bool> missing = [];
 
     /// <summary>ttfPath は Io.LoadBytes で読める font file の path (呼び出しの時点で ready であること)。
     /// atlasSize 省略で 256。
     /// </summary>
-    public Lettering(string key, string ttfPath, float px, int? atlasSize = null)
+    public static Lettering Make(string key, string ttfPath, float px, int atlasSize = 256)
     {
-        this.ttfPath = ttfPath;
-        this.key = key;
-        this.Px = px;
-        int size = atlasSize ?? 256;
         // atlasSize 四方と同じだけの glyph を、一辺 PageSize までの page に分けて持つ
-        pageSize = Math.Min(size, PageSize);
-        maxPages = (size / pageSize) * (size / pageSize);
-        var m = Font.Metrics(Ttf());
-        Ascent = m.Ascent * px;
-        Descent = m.Descent * px;
-        LineHeight = (m.Ascent - m.Descent + m.LineGap) * px;
-        pages.Add(new TextPage(key, pageSize));
+        var pageSize = Math.Min(atlasSize, PageSize);
+        var lettering = new Lettering
+        {
+            TtfPath = ttfPath,
+            Key = key,
+            Px = px,
+            PageSizeValue = pageSize,
+            MaxPages = (atlasSize / pageSize) * (atlasSize / pageSize),
+        };
+        var m = Font.Metrics(lettering.Ttf()) ?? throw new Exception("no m");
+        // TODO(tcs): nothing shows that m is there
+        lettering.Ascent = m.Ascent * px;
+        lettering.Descent = m.Descent * px;
+        lettering.LineHeight = (m.Ascent - m.Descent + m.LineGap) * px;
+        lettering.pages.Add(TextPage.Make(key, pageSize));
+        return lettering;
     }
 
     // font の byte 列は frame 有効の view なので、使うたびに cache から引く
-    private Bytes Ttf()
+    Bytes Ttf()
     {
-        Io.LoadBytes(ttfPath, out var b, out _, out _, out _);
-        return b!;
+        var b = Io.LoadBytes(TtfPath).Data ?? throw new Exception("no b");
+        return b;
     }
 
     // 前の文字 → 次の文字 → kerning (font の単位)。glyph と同じく初めて出た組だけ font から引く
     // (font の data は frame 有効の view なので持てず、引くたびに読み直すと確保になる)
-    private readonly Dictionary<int, Dictionary<int, float>> kerns = new Dictionary<int, Dictionary<int, float>>();
+    Dictionary<int, Dictionary<int, float>> kerns = [];
 
-    private float Kern(int prev, int cp)
+    float Kern(int prev, int cp)
     {
-        if (!kerns.TryGetValue(prev, out var row))
+        var rowOrNull = kerns.GetOrNull(prev);
+        if (rowOrNull == null)
         {
-            row = new Dictionary<int, float>();
-            kerns[prev] = row;
+            Dictionary<int, float> r = [];
+            rowOrNull = r;
+            kerns[prev] = r;
         }
-        if (!row.TryGetValue(cp, out var k))
+        var row = rowOrNull ?? throw new Exception("no row");
+        var kOrNull = row.GetOrNull(cp);
+        if (kOrNull == null)
         {
-            k = Font.Kern(Ttf(), prev, cp);
-            row[cp] = k;
+            var kNow = Font.Kern(Ttf(), prev, cp);
+            kOrNull = kNow;
+            row[cp] = kNow;
         }
+        var k = kOrNull ?? throw new Exception("no k");
         return k;
     }
 
-    private TextGlyph? EnsureGlyph(int cp)
+    TextGlyph? EnsureGlyph(int cp)
     {
-        if (glyphs.TryGetValue(cp, out var cached))
+        if (glyphs.GetOrNull(cp) is { } cached)
             return cached;
         if (missing.ContainsKey(cp))
             return null;
-        var gb = Font.Glyph(Ttf(), cp, Px);
-        if (gb == null)
+        if (Font.Glyph(Ttf(), cp, Px) is not { } gb)
         {
             missing[cp] = true;
             return null;
@@ -98,58 +106,74 @@ public class Lettering
         int u = 0;
         int v = 0;
         var page = pages[pages.Count - 1];
-        if (gb.Bytes != null && gb.W > 0 && gb.H > 0)
+        var bytes = gb.Coverage;
+        if (gb.Width > 0 && gb.Height > 0)
         {
-            if (page.PenX + gb.W + 1 > pageSize)
+            // TODO(tcs): PenX of TextPage is gone
+            if (page.PenX + gb.Width + 1 > PageSizeValue)
             {
+                // TODO(tcs): PenX of TextPage is gone
                 page.PenX = 1;
+                // TODO(tcs): PenY of TextPage is gone
+                // TODO(tcs): RowH of TextPage is gone
                 page.PenY += page.RowH + 1;
+                // TODO(tcs): RowH of TextPage is gone
                 page.RowH = 0;
             }
-            if (page.PenY + gb.H + 1 > pageSize)
+            // TODO(tcs): PenY of TextPage is gone
+            if (page.PenY + gb.Height + 1 > PageSizeValue)
             {
-                if (pages.Count >= maxPages || gb.W + 2 > pageSize || gb.H + 2 > pageSize)
+                if (pages.Count >= MaxPages || gb.Width + 2 > PageSizeValue || gb.Height + 2 > PageSizeValue)
                 {
                     Console.WriteLine(
-                        "lubx.Text: atlas full, glyph dropped: " + cp);
+                        $"lubx.Text: atlas full, glyph dropped: {cp}");
                     missing[cp] = true;
                     return null;
                 }
-                page = new TextPage(key + "_" + pages.Count, pageSize);
+                page = TextPage.Make($"{Key}_{pages.Count}", PageSizeValue);
                 pages.Add(page);
             }
+            // TODO(tcs): PenX of TextPage is gone
             u = page.PenX;
+            // TODO(tcs): PenY of TextPage is gone
             v = page.PenY;
             int src = 0;
-            for (int row = 0; row < gb.H; row++)
+            for (int row = 0; row < gb.Height; row++)
             {
-                int dst = ((v + row) * pageSize + u) * 4;
-                for (int i = 0; i < gb.W; i++)
+                int dst = ((v + row) * PageSizeValue + u) * 4;
+                for (int i = 0; i < gb.Width; i++)
                 {
-                    int a = gb.Bytes!.Get(src);
+                    int a = bytes.At(src);
                     src++;
                     page.Pixels[dst] = 255;
                     page.Pixels[dst + 1] = 255;
                     page.Pixels[dst + 2] = 255;
-                    page.Pixels[dst + 3] = a;
+                    page.Pixels[dst + 3] = (byte)a;
                     dst += 4;
                 }
             }
-            page.PenX += gb.W + 1;
-            if (gb.H > page.RowH)
-                page.RowH = gb.H;
-            page.Atlas.UpdatePixels(page.Pixels);
+            // TODO(tcs): PenX of TextPage is gone
+            page.PenX += gb.Width + 1;
+            // TODO(tcs): RowH of TextPage is gone
+            if (gb.Height > page.RowH)
+                page.RowH = gb.Height;
+            page.Atlas.SetPixels(page.Atlas.W, page.Atlas.H, page.Pixels);
         }
-        var g = new TextGlyph
-        {
+        // TODO(tcs): U of TextGlyph is gone
+        // TODO(tcs): V of TextGlyph is gone
+        // TODO(tcs): W of TextGlyph is gone
+        // TODO(tcs): H of TextGlyph is gone
+        // TODO(tcs): Xoff of TextGlyph is gone
+        // TODO(tcs): Yoff of TextGlyph is gone
+        var g = new TextGlyph {
             U = u,
             V = v,
-            W = gb.W,
-            H = gb.H,
-            Xoff = gb.Xoff,
-            Yoff = gb.Yoff,
+            W = gb.Width,
+            H = gb.Height,
+            Xoff = gb.OffsetX,
+            Yoff = gb.OffsetY,
             Advance = gb.Advance,
-            Src = new Rect(u, v, gb.W, gb.H),
+            Src = new Rect(u, v, gb.Width, gb.Height),
             Page = pages.Count - 1,
         };
         glyphs[cp] = g;
@@ -159,22 +183,21 @@ public class Lettering
     /// <summary>1行の描画幅 (px)。
     /// scale 省略で 1.0。
     /// </summary>
-    public float Width(string s, float? scale = null)
+    public float Width(string s, float scale = 1)
     {
         var sum = 0.0f;
         var prev = -1;
-        foreach (var r in s.EnumerateRunes())
+        foreach (var r in s.Chars())
         {
-            var cp = r.Value;
-            var g = EnsureGlyph(cp);
-            if (g == null)
+            var cp = r.CodeAt(0);
+            if (EnsureGlyph(cp) is not { } g)
                 continue;
             if (prev >= 0)
                 sum += Kern(prev, cp) * Px;
             sum += g.Advance;
             prev = cp;
         }
-        return sum * (scale ?? 1.0f);
+        return sum * scale;
     }
 
     /// <summary>1行描く。
@@ -182,24 +205,26 @@ public class Lettering
     /// scale 省略で 1.0。
     /// </summary>
     public void Draw(SpriteBatch batch, string s, float x, float y,
-        Color? tint = null, float? scale = null)
+        Color? tint = null, float scale = 1)
     {
-        float sc = scale ?? 1.0f;
         var pen = x;
         var prev = -1;
-        foreach (var r in s.EnumerateRunes())
+        foreach (var r in s.Chars())
         {
-            var cp = r.Value;
-            var g = EnsureGlyph(cp);
-            if (g == null)
+            var cp = r.CodeAt(0);
+            if (EnsureGlyph(cp) is not { } g)
                 continue;
             if (prev >= 0)
-                pen += Kern(prev, cp) * Px * sc;
+                pen += Kern(prev, cp) * Px * scale;
+            // TODO(tcs): W of TextGlyph is gone
+            // TODO(tcs): Xoff of TextGlyph is gone
+            // TODO(tcs): Yoff of TextGlyph is gone
+            // TODO(tcs): H of TextGlyph is gone
             if (g.W > 0)
                 batch.Quad(pages[g.Page].Atlas, g.Src,
-                    pen + g.Xoff * sc, y + g.Yoff * sc, g.W * sc, g.H * sc,
+                    pen + g.Xoff * scale, y + g.Yoff * scale, g.W * scale, g.H * scale,
                     tint);
-            pen += g.Advance * sc;
+            pen += g.Advance * scale;
             prev = cp;
         }
     }
@@ -211,14 +236,17 @@ public class Lettering
     {
         var pen = x;
         var prev = -1;
-        foreach (var r in s.EnumerateRunes())
+        foreach (var r in s.Chars())
         {
-            var cp = r.Value;
-            var g = EnsureGlyph(cp);
-            if (g == null)
+            var cp = r.CodeAt(0);
+            if (EnsureGlyph(cp) is not { } g)
                 continue;
             if (prev >= 0)
                 pen += Kern(prev, cp) * Px * sx;
+            // TODO(tcs): W of TextGlyph is gone
+            // TODO(tcs): Xoff of TextGlyph is gone
+            // TODO(tcs): Yoff of TextGlyph is gone
+            // TODO(tcs): H of TextGlyph is gone
             if (g.W > 0)
                 batch.Quad(pages[g.Page].Atlas, g.Src,
                     pen + g.Xoff * sx, y + g.Yoff * sy, g.W * sx, g.H * sy, tint);
@@ -234,19 +262,25 @@ public class Lettering
     {
         var pen = x;
         var prev = -1;
-        foreach (var r in s.EnumerateRunes())
+        foreach (var r in s.Chars())
         {
-            var cp = r.Value;
-            var g = EnsureGlyph(cp);
-            if (g == null)
+            var cp = r.CodeAt(0);
+            if (EnsureGlyph(cp) is not { } g)
                 continue;
             if (prev >= 0)
                 pen += Kern(prev, cp) * Px * sx;
+            // TODO(tcs): W of TextGlyph is gone
+            // TODO(tcs): H of TextGlyph is gone
             if (g.W > 0 && g.H > 0)
             {
                 // atlas の中は整数の行で切る
+                // TODO(tcs): H of TextGlyph is gone
                 int r0 = (int)Math.Round(g.H * v0);
+                // TODO(tcs): H of TextGlyph is gone
                 int r1 = Math.Max(r0 + 1, (int)Math.Round(g.H * v1));
+                // TODO(tcs): W of TextGlyph is gone
+                // TODO(tcs): Xoff of TextGlyph is gone
+                // TODO(tcs): Yoff of TextGlyph is gone
                 batch.Quad(pages[g.Page].Atlas, new Rect(g.Src.X, g.Src.Y + r0, g.W, r1 - r0),
                     pen + g.Xoff * sx, y + (g.Yoff + r0) * sy, g.W * sx, (r1 - r0) * sy, tint);
             }
@@ -263,9 +297,12 @@ public class Lettering
     public float DrawGlyph(SpriteBatch batch, int cp, float x, float y,
         Color? tint = null)
     {
-        var g = EnsureGlyph(cp);
-        if (g == null)
+        if (EnsureGlyph(cp) is not { } g)
             return 0;
+        // TODO(tcs): W of TextGlyph is gone
+        // TODO(tcs): Xoff of TextGlyph is gone
+        // TODO(tcs): Yoff of TextGlyph is gone
+        // TODO(tcs): H of TextGlyph is gone
         if (g.W > 0)
             batch.Quad(pages[g.Page].Atlas, g.Src, x + g.Xoff, y + g.Yoff, g.W, g.H, tint);
         return g.Advance;
@@ -284,7 +321,6 @@ public class Lettering
     /// </summary>
     public float GlyphAdvance(int cp)
     {
-        var g = EnsureGlyph(cp);
-        return g == null ? 0 : g.Advance;
+        return EnsureGlyph(cp) is { } g ? g.Advance : 0;
     }
 }

@@ -8,7 +8,7 @@
 set -euo pipefail
 LINUX_HOST=$1
 MAC_HOST=$2
-TAG=v0.2.0-rc.9
+TAG=v0.2.0-rc.10
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT=$ROOT/out/release
 rm -rf "$OUT"

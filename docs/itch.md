@@ -49,7 +49,7 @@ Made for Slapjam #3 (theme: One Button) with lub, a code-first game engine, and 
 
 CREDITS & LICENSES
 Engine: lub (MIT License) — https://github.com/neguse/lub
-Third-party components of lub: https://github.com/neguse/lub/blob/v0.2.0-rc.10/THIRD_PARTY_LICENSES.md
+Third-party components of lub: https://github.com/neguse/lub/blob/v0.2.0-rc.11/THIRD_PARTY_LICENSES.md
 Font: Bebas Neue by Dharma Type (SIL Open Font License 1.1)
 ```
 

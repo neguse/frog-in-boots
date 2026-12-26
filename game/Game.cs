@@ -58,9 +58,8 @@ class Game : IGame
     {
         options = Options.Read(App.Args());
         sim = Sim.Make(1, sim.P);
-        // Web 版では page が、枠の縦横比に合わせた大きさを引数 size で渡す。
-        var size = options.Size ?? (Sys.IsWeb() ? new WindowSize(Hud.ColW, Hud.ColH) : new WindowSize(540, 960));
-        App.Config(new ConfigOptions { Width = size.W, Height = size.H });
+        var size = options.Size ?? new WindowSize(540, 960);
+        App.Config(new ConfigOptions { Width = size.W, Height = size.H, MaxPixelDensity = options.Density });
     }
 
     public void Frame(float dt)

@@ -13,6 +13,8 @@ class Options
     public int SkipTo = 0;
     // size=<幅>x<高さ>: 窓の大きさ。
     public WindowSize? Size = null;
+    // density=<倍率>: 画素の密度の上限 (1 以上)。Web 版の page が渡す。
+    public float? Density = null;
     // fps: 左上に FPS を出す。
     public bool ShowFps = false;
     // dayt=<秒>: 一日の時刻を固定する (時刻ごとの絵を見る)。
@@ -64,6 +66,13 @@ class Options
         {
             Size = WindowSize.Read(value);
             return Size != null;
+        }
+        if (name == "density")
+        {
+            if (value.ToFloatOrNull() is not { } density || density < 1.0f)
+                return false;
+            Density = density;
+            return true;
         }
         if (name == "dayt")
         {

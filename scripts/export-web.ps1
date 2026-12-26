@@ -49,14 +49,13 @@ function Edit-Module([string]$html, [string]$anchor, [string]$text) {
 # 配る先が CSP の connect-src を 'self' に絞っていると、page が作る blob: の URL からの fetch が止められて起動しない。
 $html = Edit-Module $html "      locateFile:" "      wasmBinary: files[`"player/lub.wasm`"],`n      locateFile:"
 
-# 描く解像度を、canvas の縦横比のまま 720x1280 と同じ画素の数にして、引数 size でゲームに渡す。
-# player は起動の時に canvas の大きさを見ないので、渡さないと 720x1280 の絵が枠の形に引き伸ばされる。
+# 描く画素の数が 720x1280 と同じになる画素の密度を、引数 density でゲームに渡す。
+# 渡さないと、スマホの細かい画素を全部描いて重くなる。
 $fit = @'
       arguments: ["Game.tcsb", ...(() => {
         const box = document.getElementById("canvas").getBoundingClientRect();
         if (!(box.width > 0 && box.height > 0)) return [];
-        const h = Math.sqrt(720 * 1280 * box.height / box.width);
-        return ["--", "size=" + Math.round(h * box.width / box.height) + "x" + Math.round(h)];
+        return ["--", "density=" + Math.max(1, Math.sqrt(720 * 1280 / (box.width * box.height))).toFixed(3)];
       })()],
 '@
 $html = Edit-Module $html '      arguments: ["Game.tcsb"],' $fit

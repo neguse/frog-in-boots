@@ -1,6 +1,6 @@
 # Frog in Boots (長靴をはいたカエル)
 
-スマホ縦向きのブラウザで遊ぶ 1 ボタンのゲーム。横長の画面では遊ぶ面に寄り、高く伸びると引いて、左右の客席まで写る。[lub](https://github.com/neguse/lub) v0.2.0-rc.10 で作る。
+スマホ縦向きのブラウザで遊ぶ 1 ボタンのゲーム。横長の画面では遊ぶ面に寄り、高く伸びると引いて、左右の客席まで写る。[lub](https://github.com/neguse/lub) v0.2.0-rc.11 で作る。
 遊びの決まりは [docs/design.md](docs/design.md)。
 
 ## 用意
@@ -34,6 +34,7 @@ cd game
 | `replay=<seed>;<tick の列>` | 記録を再生する。列は、押したり離したりした tick を `,` でつないだもの |
 | `skip=<tick>` | ボットか記録の回を、その tick まで一気に進める |
 | `size=<幅>x<高さ>` | 窓の大きさ |
+| `density=<倍率>` | 画素の密度の上限 (1 以上)。Web 版の page が渡す |
 | `fps` | 左上に FPS を出す |
 | `dayt=<秒>` | 一日の時刻を固定する |
 | `cam=ex,ey,ez,tx,ty,tz,fov` | カメラの位置、見る点、画角 (度) を決める |
